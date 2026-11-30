@@ -272,7 +272,7 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-nume
 
 <script>
 'use strict';
-const APP_VERSION = '2.2';
+const APP_VERSION = '2.3';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -1378,7 +1378,9 @@ function vFondeo() {
     const init = +a.initial || 0, target = +a.profitTarget || 0, maxDD = +a.maxDD || 0, dailyDD = +a.dailyDD || 0;
     const floor = init - maxDD, room = d.balance - floor, dayRoom = dailyDD + d.today;
     const tgt = target ? `<div class="small" style="margin-top:10px">🎯 Meta: ${money(d.tradePnl)} de ${money(target, false)} (${fmtPct(Math.max(0, d.tradePnl) / target, 0)})</div><div class="prog"><div style="width:${Math.min(100, Math.max(0, d.tradePnl / target * 100))}%"></div></div>` : '';
-    const dd = maxDD ? `<div class="small" style="margin-top:8px">🛡 Drawdown máximo: te quedan <b class="${room < maxDD * 0.3 ? 'neg' : ''}">${money(room, false)}</b> antes de ${money(floor, false)}</div><div class="prog ${room < maxDD * 0.3 ? 'neg' : 'warn'}"><div style="width:${Math.min(100, Math.max(0, (maxDD - room) / maxDD * 100))}%"></div></div>` : '';
+    const dd = maxDD ? `<div class="small" style="margin-top:8px">🛡 Pérdida máxima: te quedan <b class="${room < maxDD * 0.3 ? 'neg' : ''}">${money(room, false)}</b> antes de ${money(floor, false)}</div><div class="prog ${room < maxDD * 0.3 ? 'neg' : 'warn'}"><div style="width:${Math.min(100, Math.max(0, (maxDD - room) / maxDD * 100))}%"></div></div>` : '';
+    const days = new Set(d.ts.map(t => t.date)).size, minDays = +a.minDays || 0;
+    const dys = minDays ? `<div class="small" style="margin-top:8px">📆 Días de trading: <b>${days}</b> de ${minDays}${days >= minDays ? ' ✓' : ` · te faltan ${minDays - days}`}</div><div class="prog"><div style="width:${Math.min(100, days / minDays * 100)}%"></div></div>` : '';
     const ddd = dailyDD ? `<div class="small" style="margin-top:8px">📅 Pérdida diaria: hoy ${money(d.today)} · te quedan <b class="${dayRoom < dailyDD * 0.3 ? 'neg' : ''}">${money(dayRoom, false)}</b></div>` : '';
     const open = S.ui.fondeoOpen === a.id;
     let rows = '';
@@ -1391,7 +1393,7 @@ function vFondeo() {
     return card('f-' + a.id, `${esc(a.name)} <span class="tag ${stTag}">${esc(a.status || 'Activa')}</span> <span class="tag">${esc(a.phase || a.type || '')}</span>`, `
       <div class="muted small" style="margin-bottom:8px">${esc(a.firm || '')}${a.size ? ' · cuenta de ' + money(+a.size, false) : ''}${a.purchaseDate ? ' · desde ' + fmtDate(a.purchaseDate) : ''}${d.spent ? ' · invertido ' + money(d.spent, false) : ''}</div>
       <div class="kpis">${kpi('Saldo actual', money(d.balance, false), 'inicial ' + money(init, false))}${kpi('Ganancia trading', `<span class="${cls(d.tradePnl)}">${money(d.tradePnl)}</span>`, init ? fmtSPct(d.tradePnl / init * 100) : '')}${kpi('Hoy', `<span class="${cls(d.today)}">${money(d.today)}</span>`)}${kpi('Operaciones', d.st.n, `win rate ${fmtPct(d.st.wr, 0)}`)}${d.payouts ? kpi('Retirado', money(d.payouts, false)) : ''}</div>
-      ${tgt}${dd}${ddd}
+      ${tgt}${dd}${ddd}${dys}
       ${a.notes ? `<div class="textblock" style="margin-top:10px">${esc(a.notes)}</div>` : ''}
       <div class="row" style="margin-top:12px"><button class="btn primary sm" data-action="quickOp" data-acc="${a.id}">＋ Operación</button><button class="btn sm" data-action="toggleFondeo" data-id="${a.id}">${open ? 'Ocultar movimientos' : '📜 Ver movimientos'}</button><button class="btn sm" data-action="payoutAcc" data-acc="${a.id}">💸 Registrar retiro</button><button class="btn sm" data-action="editAcc" data-id="${a.id}">✏️ Editar cuenta</button></div>
       ${rows}`);
@@ -1408,15 +1410,15 @@ function accountForm(id) {
     <label class="f">Empresa de fondeo<input type="text" name="firm" value="${esc(a.firm || '')}" placeholder="FTMO, Apex, Topstep…"></label>
     <label class="f">Fase${sel('phase', ACC_PHASE, a.phase)}</label>
     <label class="f">Estado${sel('status', ACC_STATUS, a.status)}</label>
-    ${n('size', 'Tamaño de la cuenta ($)', '50000')}${n('initial', 'Saldo inicial ($)', 'igual al tamaño')}
+    ${n('size', 'Tamaño de la cuenta ($)', '50000')}${n('initial', 'Saldo inicial ($) = tamaño', '50000')}
     <label class="f">Fecha de compra / inicio<input type="date" name="purchaseDate" value="${a.purchaseDate || ''}"></label>
-    ${n('cost', 'Costo de la cuenta ($)', 'lo que pagaste')}${n('profitTarget', 'Meta de ganancia ($)', 'ej. 3000')}${n('maxDD', 'Drawdown máximo ($)', 'ej. 2500')}${n('dailyDD', 'Pérdida diaria máx. ($)', 'ej. 1000')}
+    ${n('cost', 'Costo de la cuenta ($)', 'lo que pagaste')}${n('profitTarget', 'Meta de ganancia ($)', 'ej. 3000')}${n('maxDD', 'Pérdida máxima / Max Loss ($)', 'ej. 2500')}${n('dailyDD', 'Pérdida diaria / Daily Loss ($)', 'ej. 1500')}${n('minDays', 'Días mínimos de trading', 'ej. 7')}
     <label class="f wide">Notas / reglas de la cuenta<textarea name="notes">${esc(a.notes || '')}</textarea></label>
     ${id ? '' : `<label class="chip" style="width:max-content"><input type="checkbox" name="regInv" checked>Registrar el costo en "Inversión en cuentas"</label>`}
   </div></form>`;
   openModal(id ? 'Editar cuenta' : 'Nueva cuenta de fondeo', body, 'Guardar', async () => {
     const f = fd(); if (!f.get('name')) { toast('Escribe un nombre para la cuenta'); return false; }
-    const o = { ...a, id: a.id || uid(), name: f.get('name'), firm: f.get('firm'), phase: f.get('phase'), status: f.get('status'), type: f.get('phase'), size: num(f.get('size')), purchaseDate: f.get('purchaseDate'), cost: num(f.get('cost')), profitTarget: num(f.get('profitTarget')), maxDD: num(f.get('maxDD')), dailyDD: num(f.get('dailyDD')), notes: f.get('notes') };
+    const o = { ...a, id: a.id || uid(), name: f.get('name'), firm: f.get('firm'), phase: f.get('phase'), status: f.get('status'), type: f.get('phase'), size: num(f.get('size')), purchaseDate: f.get('purchaseDate'), cost: num(f.get('cost')), profitTarget: num(f.get('profitTarget')), minDays: num(f.get('minDays')), maxDD: num(f.get('maxDD')), dailyDD: num(f.get('dailyDD')), notes: f.get('notes') };
     o.initial = num(f.get('initial')) ?? o.size ?? 0; o.updated = new Date().toISOString();
     if (o.size && o.initial && o.initial < o.size / 10 && !confirm(`El saldo inicial (${money(o.initial, false)}) es mucho menor que el tamaño de la cuenta (${money(o.size, false)}). ¿Es correcto?\n\nSi la cuenta es de 50K, escribe 50000 (no 50).`)) return false;
     const i = S.settings.accounts.findIndex(x => x.id === o.id); if (i >= 0) S.settings.accounts[i] = o; else S.settings.accounts.push(o);
