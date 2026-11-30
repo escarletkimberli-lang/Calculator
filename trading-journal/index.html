@@ -249,7 +249,7 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-nume
 <body>
 <header class="topbar">
   <div class="topbar-in">
-    <div class="brand"><div class="logo">TJ</div><div><span id="brandName">Trading Journal</span><small>Plan · Journal · Backtesting · Mentoría</small></div></div>
+    <div class="brand"><div class="logo">TJ</div><div><span id="brandName">Trading Journal</span><small>Plan · Journal · Fondeo · <span id="appVer"></span></small></div></div>
     <div class="spacer"></div>
     <span class="pill" id="backupPill" data-action="backupPill">Respaldo…</span>
     <button class="icon-btn" data-action="toggleTheme" title="Tema claro / oscuro" aria-label="Cambiar tema">◐</button>
@@ -272,6 +272,7 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-nume
 
 <script>
 'use strict';
+const APP_VERSION = '2.1';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -931,6 +932,7 @@ function renderTabs() {
 }
 function render() {
   document.documentElement.dataset.theme = S.settings.theme;
+  $('#appVer').textContent = 'v' + APP_VERSION;
   $('#brandName').textContent = S.settings.traderName ? 'Journal de ' + S.settings.traderName : 'Trading Journal';
   renderTabs(); updateBackupPill();
   const v = { dashboard: vDashboard, plan: vPlan, checklist: vChecklist, fondeo: vFondeo, invest: vInvest, real: vReal, backtest: vBacktest, tasks: vTasks, logbook: vLog, ai: vAI, settings: vSettings }[S.ui.tab] || vDashboard;
@@ -1287,6 +1289,7 @@ function vSettings() {
     .map(([k, l]) => `<label class="f">${l} <span class="small" style="font-weight:400">(una por línea)</span><textarea rows="5" data-change="setList" data-k="${k}">${esc(s[k].join('\n'))}</textarea></label>`).join('');
   const accs = s.accounts.map(a => `<div class="fgrid" style="margin-bottom:8px;align-items:end"><label class="f">Nombre<input type="text" value="${esc(a.name)}" data-change="accField" data-id="${a.id}" data-f="name"></label><label class="f">Balance inicial<input type="number" step="any" value="${a.initial}" data-change="accField" data-id="${a.id}" data-f="initial"></label><label class="f">Tipo${sel('t', ['Fondeo', 'Real', 'Demo', 'Evaluación'], a.type, `data-change="accField" data-id="${a.id}" data-f="type"`)}</label><div><button class="btn sm danger" data-action="accDel" data-id="${a.id}">Eliminar</button></div></div>`).join('');
   return `<h2 class="view-title">Ajustes y respaldo</h2><p class="view-sub">Personaliza tu journal, oculta lo que no uses y protege tus datos.</p>
+   ${card('s-ver', '🔄 Versión de la app', `<div class="row"><span>Tienes la versión <b>${APP_VERSION}</b>.</span><button class="btn primary" data-action="forceUpdate">🔄 Buscar actualización</button></div><p class="muted small" style="margin-bottom:0">Si te digo que hay una versión nueva y no la ves, toca este botón. Tus datos no se borran.</p>`)}
    ${card('s-backup', '💾 Respaldo y sincronización', backup)}
    <div class="grid g2">
    ${card('s-profile', '👤 Perfil', `<div class="fgrid">
@@ -1871,6 +1874,12 @@ const A = {
   backupPill: () => { if (FS.status === 'needs-permission') return reconnectFolder(); S.ui.tab = 'settings'; render(); window.scrollTo(0, 0); },
   exportJSON, exportCSV: el => exportCSV(el.dataset.mode),
   importJSON: el => { const i = $('#importFile'); i.dataset.how = el.dataset.how; i.click(); },
+  forceUpdate: async () => {
+    toast('Buscando actualización…');
+    try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (e) { }
+    try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) { }
+    location.replace(location.pathname + '?v=' + Date.now());
+  },
   loadDemo: () => { if (confirm('Se agregarán trades, tareas y una bitácora de EJEMPLO (inventados) para que veas cómo funciona. Puedes borrarlos después. ¿Continuar?')) loadDemo(); },
   delDemo: async () => { if (!confirm('¿Borrar los datos de ejemplo?')) return; for (const k of ['trades', 'tasks', 'logbook', 'investments']) S[k] = S[k].filter(x => !x.demo); await save(); render(); toast('Ejemplo borrado'); },
   wipe: async () => { if (!confirm('¿Borrar TODOS tus datos de este dispositivo? (tu carpeta de respaldo no se toca)')) return; if (prompt('Escribe BORRAR para confirmar') !== 'BORRAR') return; await DB.clear('media'); const th = S.settings.theme; S = defaultState(); S.settings.theme = th; await save(); render(); },
