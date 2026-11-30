@@ -272,7 +272,7 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-nume
 
 <script>
 'use strict';
-const APP_VERSION = '2.1';
+const APP_VERSION = '2.2';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -1384,8 +1384,8 @@ function vFondeo() {
     let rows = '';
     if (open) {
       let b = init; const ev = [...d.ts.map(t => ({ k: tkey(t), t })), ...(S.investments || []).filter(i => i.accountId === a.id && i.type === 'payout').map(i => ({ k: i.date + ' 23:59', i }))].sort((x, y) => x.k < y.k ? -1 : 1);
-      const lines = ev.map(e => { if (e.t) { b += e.t.pnl || 0; const o = outcome(e.t); return `<tr class="clickable" data-action="editTrade" data-id="${e.t.id}"><td>${fmtDate(e.t.date)}</td><td>${esc(e.t.time || '')}</td><td>${e.t.direction === 'short' ? '🔴 Venta' : '🟢 Compra'} ${esc(e.t.instrument || '')}${e.t.lots ? ' · ' + e.t.lots + ' lotes' : ''}</td><td><span class="tag ${o}">${o}</span></td><td class="num ${cls(e.t.pnl)}">${money(e.t.pnl)}</td><td class="num">${money(b, false)}</td></tr>`; } b -= +e.i.amount || 0; return `<tr class="clickable" data-action="editInv" data-id="${e.i.id}"><td>${fmtDate(e.i.date)}</td><td></td><td>💸 Retiro</td><td></td><td class="num neg">${money(-(+e.i.amount || 0))}</td><td class="num">${money(b, false)}</td></tr>`; });
-      rows = `<div class="tbl-wrap" style="margin-top:12px;max-height:420px;overflow:auto"><table class="tbl"><thead><tr><th>Fecha</th><th>Hora</th><th>Operación</th><th>W/L</th><th class="num">Resultado</th><th class="num">Saldo</th></tr></thead><tbody><tr><td colspan="5" class="muted">Saldo inicial</td><td class="num">${money(init, false)}</td></tr>${lines.reverse().join('') || ''}</tbody></table></div><div class="muted small" style="margin-top:4px">Lo más reciente arriba. Toca una operación para editarla.</div>`;
+      const lines = ev.map(e => { if (e.t) { b += e.t.pnl || 0; const o = outcome(e.t); return `<tr class="clickable" data-action="editTrade" data-id="${e.t.id}"><td>${fmtDate(e.t.date)}</td><td>${esc(e.t.time || '')}</td><td>${e.t.direction === 'short' ? '🔴 Venta' : '🟢 Compra'} ${esc(e.t.instrument || '')}${e.t.lots ? ' · ' + e.t.lots + ' lotes' : ''}</td><td><span class="tag ${o}">${o}</span></td><td class="num ${cls(e.t.pnl)}">${money(e.t.pnl)}</td><td class="num">${money(b, false)}</td><td><button class="icon-btn" data-action="delTrade" data-id="${e.t.id}" title="Eliminar" aria-label="Eliminar">🗑</button></td></tr>`; } b -= +e.i.amount || 0; return `<tr class="clickable" data-action="editInv" data-id="${e.i.id}"><td>${fmtDate(e.i.date)}</td><td></td><td>💸 Retiro</td><td></td><td class="num neg">${money(-(+e.i.amount || 0))}</td><td class="num">${money(b, false)}</td><td><button class="icon-btn" data-action="delInv" data-id="${e.i.id}" title="Eliminar" aria-label="Eliminar">🗑</button></td></tr>`; });
+      rows = `<div class="tbl-wrap" style="margin-top:12px;max-height:420px;overflow:auto"><table class="tbl"><thead><tr><th>Fecha</th><th>Hora</th><th>Operación</th><th>W/L</th><th class="num">Resultado</th><th class="num">Saldo</th><th></th></tr></thead><tbody><tr><td colspan="5" class="muted">Saldo inicial</td><td class="num">${money(init, false)}</td><td></td></tr>${lines.reverse().join('') || ''}</tbody></table></div><div class="muted small" style="margin-top:4px">Lo más reciente arriba. Toca una operación para editarla, o 🗑 para eliminarla.</div>`;
     }
     const stTag = a.status === 'Perdida' ? 'L' : a.status === 'Cerrada' ? '' : a.status === 'Activa' ? 'blue' : 'W';
     return card('f-' + a.id, `${esc(a.name)} <span class="tag ${stTag}">${esc(a.status || 'Activa')}</span> <span class="tag">${esc(a.phase || a.type || '')}</span>`, `
@@ -1418,6 +1418,7 @@ function accountForm(id) {
     const f = fd(); if (!f.get('name')) { toast('Escribe un nombre para la cuenta'); return false; }
     const o = { ...a, id: a.id || uid(), name: f.get('name'), firm: f.get('firm'), phase: f.get('phase'), status: f.get('status'), type: f.get('phase'), size: num(f.get('size')), purchaseDate: f.get('purchaseDate'), cost: num(f.get('cost')), profitTarget: num(f.get('profitTarget')), maxDD: num(f.get('maxDD')), dailyDD: num(f.get('dailyDD')), notes: f.get('notes') };
     o.initial = num(f.get('initial')) ?? o.size ?? 0; o.updated = new Date().toISOString();
+    if (o.size && o.initial && o.initial < o.size / 10 && !confirm(`El saldo inicial (${money(o.initial, false)}) es mucho menor que el tamaño de la cuenta (${money(o.size, false)}). ¿Es correcto?\n\nSi la cuenta es de 50K, escribe 50000 (no 50).`)) return false;
     const i = S.settings.accounts.findIndex(x => x.id === o.id); if (i >= 0) S.settings.accounts[i] = o; else S.settings.accounts.push(o);
     if (!id && f.get('regInv') && o.cost) S.investments.push({ id: uid(), date: o.purchaseDate || todayISO(), type: 'buy', firm: o.firm, accountId: o.id, amount: o.cost, note: 'Compra de ' + o.name, media: [], created: new Date().toISOString(), updated: new Date().toISOString() });
     await save(); toast('Cuenta guardada ✓');
@@ -1554,7 +1555,7 @@ function tradeForm(id, mode, copy) {
     o.created = o.created || new Date().toISOString(); o.updated = new Date().toISOString();
     const i = S.trades.findIndex(x => x.id === o.id); if (i >= 0) S.trades[i] = o; else S.trades.push(o);
     await save(); toast('Trade guardado ✓');
-  });
+  }, src && !copy ? `<button class="btn danger" data-action="delTrade" data-id="${src.id}">🗑 Eliminar operación</button>` : '');
 }
 function taskForm(id, preset = {}) {
   const t = id ? S.tasks.find(x => x.id === id) : { status: 'todo', priority: 'normal', media: [], ...preset };
@@ -1823,7 +1824,7 @@ const A = {
   editTrade: el => tradeForm(el.dataset.id),
   dupTrade: el => tradeForm(el.dataset.id, null, true),
   toggleTrade: (el, e) => { if (e.target.closest('button')) return; el.closest('.trade').classList.toggle('open'); },
-  delTrade: async el => { const t = S.trades.find(x => x.id === el.dataset.id); if (!t || !confirm('¿Eliminar este trade y sus archivos?')) return; await deleteMedia(t.media); S.trades = S.trades.filter(x => x !== t); await save(); render(); },
+  delTrade: async el => { const t = S.trades.find(x => x.id === el.dataset.id); if (!t || !confirm('¿Eliminar este trade y sus archivos?')) return; await deleteMedia(t.media); S.trades = S.trades.filter(x => x !== t); await save(); closeModal(); render(); toast('Operación eliminada'); },
   checkAll: () => $$('#modalForm input[name=rules]').forEach(i => i.checked = true),
   checkFromDay: () => { const d = $('#modalForm [name=date]')?.value || todayISO(), ck = (S.checkDays || {})[d]; if (!ck) { toast('No hay checklist marcado para ese día'); return; } $$('#modalForm input[name=rules]').forEach(i => i.checked = !!(ck.checked && ck.checked[i.value])); toast('Checklist del día copiado ✓'); },
   logFromTrade: el => { const t = S.trades.find(x => x.id === el.dataset.id); logForm(null, { date: t.date, title: (t.errors || [])[0] || '', emotion: t.emotion, cost: t.pnl < 0 ? Math.abs(t.pnl) : null, mistake: [t.whatHappened, t.emotional].filter(Boolean).join('\n'), lesson: t.lesson }); },
