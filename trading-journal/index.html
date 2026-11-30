@@ -213,6 +213,14 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-nume
 .task .t{font-weight:700;cursor:pointer}
 .task.done .t{text-decoration:line-through;color:var(--muted)}
 
+/* progreso / cuentas */
+.prog{height:10px;background:var(--panel2);border-radius:6px;overflow:hidden;border:1px solid var(--line);margin:4px 0 2px}
+.prog>div{height:100%;background:var(--pos);transition:width .2s}
+.prog.neg>div{background:var(--neg)} .prog.warn>div{background:var(--warn)}
+.acc-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lot-out{font-size:26px;font-weight:900;color:var(--accent)}
+.ck-edit-row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.ck-edit-row input{flex:1}
 /* AI */
 .ai-grid{display:grid;gap:14px;grid-template-columns:minmax(280px,360px) minmax(0,1fr);align-items:start}
 @media (max-width:900px){.ai-grid{grid-template-columns:minmax(0,1fr)}}
@@ -421,6 +429,22 @@ Ratio medio = 1:4 · Ganancia media = 2 · Ganancia total = 6%` },
 - C. Si el SL según tu estructura y confirmaciones no tiene sentido hasta los 60 o 40 puntos, redúcelo para mitigar pérdidas.
 8. Gestiona tus operaciones.` },
 ];
+const CRT_CHECKLIST = [
+  ['🗺️ ¿Dónde está la liquidez?', ['Marqué los altos y bajos del mensual, semanal y diario que no se han tomado.']],
+  ['🎯 ¿Dónde puede reaccionar el precio?', ['Marqué 1 o 2 POI (OBIM o vela mágica) en diario o H4.']],
+  ['🧭 ¿Para dónde va?', ['Revisé la estructura en H4 → H1 → M15, en ese orden.', 'Escribí mi sesgo: COMPRAS / VENTAS / NO OPERO.', 'No lo cambio en todo el día.']],
+  ['🌏 ¿Qué hizo Asia y Londres?', ['Marqué el alto y el bajo de Asia.', '¿Ya barrieron liquidez, o falta que NY la barra?']],
+  ['⚡ Entrada (solo de 8:30 a 10:30)', ['Hay un rango CRT o turtle soup a favor de mi sesgo, en H4/H1 y confirmado en M15/M5.', 'La vela ya cerró.', 'El SL va detrás de la liquidez, no en medio.', 'El TP va en la siguiente liquidez y da mínimo 1:1.5.']],
+  ['💵 Antes de dar clic', ['Lotes = $100 ÷ puntos de SL', 'Es mi trade 1 o 2 del día (no hay trade 3).', 'Si gano +$150 o pierdo –$200 → cierro la plataforma.', 'Gestión: cierro la mitad en 1R, muevo a BE y dejo correr el resto.']],
+];
+function crtChecklist() {
+  const secs = [], rules = [];
+  for (const [title, items] of CRT_CHECKLIST) { const id = uid(); secs.push({ id, title }); items.forEach(text => rules.push({ id: uid(), sec: id, text })); }
+  return { secs, rules };
+}
+const INV_TYPES = [['buy', 'Compra de cuenta', -1], ['reset', 'Reset / reintento', -1], ['activation', 'Activación / cuota fondeada', -1], ['sub', 'Suscripción / mentoría / herramientas', -1], ['payout', 'Retiro (payout)', 1], ['refund', 'Reembolso', 1], ['other', 'Otro gasto', -1]];
+const invSign = t => (INV_TYPES.find(x => x[0] === t) || [0, 0, -1])[2];
+const invLabel = t => (INV_TYPES.find(x => x[0] === t) || [0, t])[1];
 function defaultState() {
   const acc = uid();
   return {
@@ -440,30 +464,42 @@ function defaultState() {
     },
     plan: {
       title: 'PLAN DE NEGOCIO', subtitle: 'KING NQ', rulesDate: '2023-06-14', updated: new Date().toISOString(),
-      params: { riskPct: 1.5, positions: 3, slPoints: 50, maxTrades: 2, waitMin: 90, sessionStart: '05:30', sessionEnd: '10:00', lockUntil: '18:30', stopAfterR: 4 },
+      params: { riskPct: 1.5, positions: 3, slPoints: 50, maxTrades: 2, waitMin: 90, sessionStart: '08:30', sessionEnd: '10:30', lockUntil: '18:30', stopAfterR: 4, riskUSD: 100, dayProfit: 150, dayLoss: 200 },
       sections: DEFAULT_SECTIONS.map(s => ({ id: uid(), ...s })),
-      rules: DEFAULT_RULES.map(t => ({ id: uid(), text: t })),
+      ...(() => { const c = crtChecklist(); return { rules: c.rules, ruleSections: c.secs }; })(),
+      checkTitle: 'MI CHECKLIST CRT', checkSub: '30 min antes de las 8:30 (hora de Texas)',
       versions: [],
     },
-    trades: [], tasks: [], logbook: [], analyses: [], planReads: {},
+    trades: [], tasks: [], logbook: [], analyses: [], planReads: {}, investments: [], checkDays: {}, v2: true,
     ui: {
       tab: 'dashboard',
       dash: { mode: 'real', account: 'all', period: '3m', from: '', to: '' },
       real: { account: 'all', from: '', to: '', outcome: 'all', q: '' },
       bt: { month: 'all', q: '' },
       tasks: { q: '' },
-      cal: '', aiOpen: null, planEdit: false, planRead: false,
+      cal: '', aiOpen: null, planEdit: false, planRead: false, ckDate: '', ckEdit: false, fondeoOpen: null, inv: { type: 'all' },
     },
   };
 }
 let S = null;
 function migrate(s) {
   const d = defaultState();
+  if (!s.v2) {
+    // Versión 2: checklist CRT, cuentas de fondeo e inversión
+    const c = crtChecklist(); s.plan.rules = c.rules; s.plan.ruleSections = c.secs;
+    s.plan.checkTitle = d.plan.checkTitle; s.plan.checkSub = d.plan.checkSub;
+    if (s.plan.params && s.plan.params.sessionStart === '05:30' && s.plan.params.sessionEnd === '10:00') { s.plan.params.sessionStart = '08:30'; s.plan.params.sessionEnd = '10:30'; }
+    s.settings.hiddenTabs = s.settings.hiddenTabs || {}; s.settings.hiddenTabs.tasks = true;
+    if (s.ui.tab === 'tasks') s.ui.tab = 'checklist';
+    s.v2 = true;
+  }
   for (const k of Object.keys(d)) if (s[k] === undefined) s[k] = d[k];
   for (const k of Object.keys(d.settings)) if (s.settings[k] === undefined) s.settings[k] = d.settings[k];
   for (const k of Object.keys(d.ui)) if (s.ui[k] === undefined) s.ui[k] = d.ui[k];
   for (const k of Object.keys(d.plan.params)) if (s.plan.params[k] === undefined) s.plan.params[k] = d.plan.params[k];
   if (!s.settings.ai) s.settings.ai = d.settings.ai;
+  if (!s.plan.ruleSections) { const id = uid(); s.plan.ruleSections = [{ id, title: 'Checklist' }]; s.plan.rules.forEach(r => r.sec = r.sec || id); }
+  if (!s.ui.inv) s.ui.inv = { type: 'all' };
   return s;
 }
 async function save() {
@@ -579,6 +615,7 @@ const val = (t, unit) => unit === '$' ? (t.pnl ?? 0) : (t.r ?? 0);
 function compliance(t) {
   const rules = S.plan.rules; if (!rules.length || !t.rules) return null;
   const c = rules.filter(r => t.rules[r.id]).length; if (!c && !t.rulesReviewed) return null;
+  if (!c && Object.keys(t.rules).length) return null;
   return c / rules.length;
 }
 function accountName(id) { const a = S.settings.accounts.find(a => a.id === id); return a ? a.name : '—'; }
@@ -618,7 +655,11 @@ function balances() {
   for (const t of sortTrades(S.trades.filter(t => t.mode === 'real'))) (byAcc[t.accountId] = byAcc[t.accountId] || []).push(t);
   for (const a of S.settings.accounts) {
     let b = +a.initial || 0;
-    for (const t of byAcc[a.id] || []) { const before = b; b += t.pnl || 0; map[t.id] = { before, after: b, pct: before ? (t.pnl || 0) / before : null }; }
+    const ev = [...(byAcc[a.id] || []).map(t => ({ k: tkey(t), t })), ...(S.investments || []).filter(i => i.accountId === a.id && i.type === 'payout').map(i => ({ k: i.date + ' 23:59', i }))].sort((x, y) => x.k < y.k ? -1 : x.k > y.k ? 1 : 0);
+    for (const e of ev) {
+      if (e.t) { const t = e.t, before = b; b += t.pnl || 0; map[t.id] = { before, after: b, pct: before ? (t.pnl || 0) / before : null }; }
+      else { b -= +e.i.amount || 0; map[e.i.id] = { after: b }; }
+    }
     map['acc:' + a.id] = b;
   }
   return map;
@@ -629,7 +670,8 @@ function contextFlags(trades) {
   for (const t of sortTrades(trades)) (groups[t.mode + '|' + (t.accountId || '') + '|' + t.date] = groups[t.mode + '|' + (t.accountId || '') + '|' + t.date] || []).push(t);
   const neg = new Set(S.settings.negEmotions);
   for (const ts of Object.values(groups)) {
-    let losses = 0, bigWin = false, prev = null;
+    let losses = 0, bigWin = false, prev = null, dayPnl = 0;
+    const day = (S.checkDays || {})[ts[0].date] || {};
     ts.forEach((t, i) => {
       const tm = toMin(t.time), prevEnd = prev ? toMin(prev.exitTime || prev.time) : null;
       const gap = tm != null && prevEnd != null ? tm - prevEnd : null;
@@ -646,7 +688,11 @@ function contextFlags(trades) {
         bigLoss: t.r != null && t.r < -1.2,
         afterLoss: !!prev && outcome(prev) === 'L',
         afterWin: !!prev && outcome(prev) === 'W',
+        afterDayLimit: t.mode === 'real' && ((P.dayProfit && dayPnl >= P.dayProfit) || (P.dayLoss && dayPnl <= -P.dayLoss)),
+        noTradeBias: day.bias === 'NO OPERO',
+        againstBias: (day.bias === 'COMPRAS' && t.direction === 'short') || (day.bias === 'VENTAS' && t.direction === 'long'),
       };
+      dayPnl += t.pnl || 0;
       if (outcome(t) === 'L') losses++;
       if ((t.r != null && t.r >= P.stopAfterR)) bigWin = true;
       prev = t;
@@ -666,6 +712,9 @@ const FLAG_INFO = {
   afterBigWin: { label: 'Seguir operando después de TP2/TP3', advice: () => `Después de un TP2 o TP3, el día terminó: protege la ganancia hasta la próxima sesión.` },
   negEmotion: { label: 'Operar con emociones negativas', advice: () => `Si antes de entrar sientes miedo, ansiedad, FOMO o ganas de revancha, no operes: respira, relee tu plan y espera la siguiente confirmación.` },
   lowCompliance: { label: 'Entrar sin cumplir el checklist (< 70%)', advice: () => `Repasa el checklist del plan antes de cada entrada: si falta un punto clave, no hay trade.` },
+  afterDayLimit: { label: 'Seguir operando después de tocar el límite del día (+$/−$)', advice: p => `Si ganas +$${p.dayProfit} o pierdes −$${p.dayLoss}, cierra la plataforma. Ese dinero ya no se arriesga.` },
+  noTradeBias: { label: 'Operar en un día marcado como NO OPERO', advice: () => `Si tu checklist dice NO OPERO, ese día no se abre la plataforma.` },
+  againstBias: { label: 'Operar en contra de tu sesgo del día', advice: () => `Solo opera a favor del sesgo que escribiste en tu checklist; no lo cambies en el día.` },
   bigLoss: { label: 'Pérdidas mayores a 1.2R (stop movido / sin SL)', advice: () => `No muevas ni amplíes el stop. El SL va puesto inmediatamente y se respeta.` },
 };
 const TAG_ADVICE = {
@@ -829,7 +878,7 @@ function hbars(rows, unit) {
   return `<div class="hbars">${rows.map(r => {
     const w = Math.abs(r.net) / maxAbs * (hasNeg ? 50 : 100);
     const style = hasNeg ? (r.net >= 0 ? `left:50%;width:${w}%` : `left:${50 - w}%;width:${w}%`) : `left:0;width:${w}%`;
-    return `<div class="hbar"><span class="lbl" title="${esc(r.key)}">${esc(r.key)}</span><div class="track">${hasNeg ? '<div class="mid"></div>' : ''}<div class="fill ${r.net >= 0 ? 'p' : 'n'}" style="${style}"></div></div><span class="val"><b class="${cls(r.net)}">${fmtU(r.net, unit)}</b> <span class="muted">· ${r.n}t · ${fmtPct(r.wr, 0)}</span></span></div>`;
+    return `<div class="hbar"><span class="lbl" title="${esc(r.key)}">${esc(r.key)}</span><div class="track">${hasNeg ? '<div class="mid"></div>' : ''}<div class="fill ${r.net >= 0 ? 'p' : 'n'}" style="${style}"></div></div><span class="val"><b class="${cls(r.net)}">${fmtU(r.net, unit)}</b> <span class="muted">· ${r.n}${r.wr === undefined || r.wr === null && r.W === undefined ? '' : 't · ' + fmtPct(r.wr, 0)}</span></span></div>`;
   }).join('')}</div>`;
 }
 
@@ -872,19 +921,19 @@ const PERIODS = [['week', 'Esta semana'], ['month', 'Este mes'], ['prevmonth', '
    Pestañas
    ========================================================= */
 const TABS = [
-  ['dashboard', '📊 Resumen'], ['plan', '📘 Plan de negocio'], ['real', '💹 Journal real'], ['backtest', '🧪 Backtesting'],
-  ['tasks', '✅ Tareas mentoría'], ['logbook', '🧠 Bitácora emocional'], ['ai', '🤖 Análisis IA'], ['settings', '⚙️ Ajustes y respaldo'],
+  ['dashboard', '📊 Resumen'], ['plan', '📘 Plan de negocio'], ['checklist', '✅ Checklist'], ['real', '💹 Journal'], ['fondeo', '🏦 Cuentas de fondeo'], ['invest', '💰 Inversión en cuentas'], ['backtest', '🧪 Backtesting'],
+  ['tasks', '📌 Tareas mentoría'], ['logbook', '🧠 Bitácora emocional'], ['ai', '🤖 Análisis IA'], ['settings', '⚙️ Ajustes y respaldo'],
 ];
 function renderTabs() {
   const vis = TABS.filter(([k]) => k === 'settings' || !S.settings.hiddenTabs[k]);
-  if (!vis.find(([k]) => k === S.ui.tab)) S.ui.tab = 'dashboard';
+  if (!vis.find(([k]) => k === S.ui.tab)) S.ui.tab = vis[0][0];
   $('#tabs').innerHTML = vis.map(([k, l]) => `<button class="tab ${S.ui.tab === k ? 'active' : ''}" data-action="tab" data-tab="${k}">${l}</button>`).join('');
 }
 function render() {
   document.documentElement.dataset.theme = S.settings.theme;
   $('#brandName').textContent = S.settings.traderName ? 'Journal de ' + S.settings.traderName : 'Trading Journal';
   renderTabs(); updateBackupPill();
-  const v = { dashboard: vDashboard, plan: vPlan, real: vReal, backtest: vBacktest, tasks: vTasks, logbook: vLog, ai: vAI, settings: vSettings }[S.ui.tab] || vDashboard;
+  const v = { dashboard: vDashboard, plan: vPlan, checklist: vChecklist, fondeo: vFondeo, invest: vInvest, real: vReal, backtest: vBacktest, tasks: vTasks, logbook: vLog, ai: vAI, settings: vSettings }[S.ui.tab] || vDashboard;
   $('#view').innerHTML = v();
   $('#fab').classList.toggle('hidden', !['dashboard', 'real', 'backtest'].includes(S.ui.tab));
   $('#fab').textContent = S.ui.tab === 'backtest' ? '＋ Backtest' : '＋ Trade';
@@ -900,18 +949,25 @@ function todayStatus() {
   if (ts.some(t => t.r != null && t.r >= P.stopAfterR)) { state = 'stop'; reasons.push('Hiciste TP2/TP3 hoy: el día terminó. Protege la ganancia.'); }
   if (losses >= 2) { state = 'stop'; reasons.push(`2 SL hoy: apps bloqueadas hasta las ${P.lockUntil}.`); }
   if (ts.length >= P.maxTrades) { state = 'stop'; reasons.push(`Llegaste al máximo de ${P.maxTrades} trades del día.`); }
+  const dayPnl = sum(ts.map(t => t.pnl || 0));
+  if (P.dayProfit && dayPnl >= P.dayProfit) { state = 'stop'; reasons.push(`Ganaste ${money(dayPnl)} hoy (meta +$${P.dayProfit}): cierra la plataforma.`); }
+  if (P.dayLoss && dayPnl <= -P.dayLoss) { state = 'stop'; reasons.push(`Perdiste ${money(dayPnl)} hoy (límite −$${P.dayLoss}): cierra la plataforma.`); }
+  const ck = (S.checkDays || {})[T];
+  if (ck && ck.bias === 'NO OPERO') { state = 'stop'; reasons.push('Tu sesgo de hoy es NO OPERO.'); }
   if (state !== 'stop' && last) {
     const end = toMin(last.exitTime || last.time), ready = end + P.waitMin;
     if (now < ready) { state = 'wait'; reasons.push(`${outcome(last) === 'L' ? 'Último trade fue SL. ' : ''}Espera de ${P.waitMin} min: puedes volver a las ${minToHM(ready)}.`); }
   }
   if (state === 'go' && (now < toMin(P.sessionStart) || now > toMin(P.sessionEnd))) { state = 'wait'; reasons.push(`Fuera de tu horario (${P.sessionStart}–${P.sessionEnd}).`); }
-  if (state === 'go') reasons.push(`Puedes operar si se cumple todo tu checklist. Trades hoy: ${ts.length}/${P.maxTrades}.`);
+  if (state === 'go') reasons.push(`Puedes operar si se cumple todo tu checklist. Trades hoy: ${ts.length}/${P.maxTrades}. Resultado del día: ${money(dayPnl)}.`);
+  const nR = S.plan.rules.length, nC = ck ? S.plan.rules.filter(r => ck.checked && ck.checked[r.id]).length : 0;
   const title = { go: 'Puedes operar', wait: 'Espera', stop: 'No operes más hoy' }[state];
   const read = S.planReads[T];
   let streak = 0; for (let d = T; S.planReads[d]; d = addDays(d, -1)) streak++;
   return `<div class="light ${state}"><div class="dot"></div><div><b>${title}</b><div class="small">${reasons.map(esc).join('<br>')}</div></div></div>
    <div class="row" style="margin-top:10px">
      <button class="btn ${read ? '' : 'primary'}" data-action="markPlanRead">${read ? '✓ Leíste tu plan hoy' : '📘 Leí mi plan de trading hoy'}</button>
+     <button class="btn" data-action="tab" data-tab="checklist">✅ Checklist de hoy: ${nC}/${nR}${ck && ck.bias ? ' · ' + esc(ck.bias) : ''}</button>
      <button class="btn" data-action="readPlan">Abrir plan en modo lectura</button>
      <span class="muted small">Racha de lectura: ${streak} día${streak === 1 ? '' : 's'}</span>
    </div>`;
@@ -986,20 +1042,20 @@ function calendar(ts, unit) {
 function vPlan() {
   const P = S.plan, p = P.params, ed = S.ui.planEdit, rd = S.ui.planRead;
   const params = ed ? `<div class="fgrid" id="paramsForm">
-      ${[['riskPct', 'Riesgo total %'], ['positions', 'N.º de posiciones'], ['slPoints', 'SL máx. (puntos)'], ['maxTrades', 'Máx. trades/día'], ['waitMin', 'Espera entre trades (min)'], ['stopAfterR', 'Parar el día al ganar (R)']].map(([k, l]) => `<label class="f">${l}<input type="number" step="any" name="${k}" value="${p[k]}" data-change="planParam"></label>`).join('')}
+      ${[['riskPct', 'Riesgo total %'], ['riskUSD', 'Riesgo por trade ($)'], ['positions', 'N.º de posiciones'], ['slPoints', 'SL máx. (puntos)'], ['maxTrades', 'Máx. trades/día'], ['waitMin', 'Espera entre trades (min)'], ['stopAfterR', 'Parar el día al ganar (R)'], ['dayProfit', 'Cerrar al ganar en el día ($)'], ['dayLoss', 'Cerrar al perder en el día ($)']].map(([k, l]) => `<label class="f">${l}<input type="number" step="any" name="${k}" value="${p[k]}" data-change="planParam"></label>`).join('')}
       ${[['sessionStart', 'Horario inicio'], ['sessionEnd', 'Horario fin'], ['lockUntil', 'Bloqueo tras 2 SL hasta']].map(([k, l]) => `<label class="f">${l}<input type="time" name="${k}" value="${p[k]}" data-change="planParam"></label>`).join('')}
     </div>` : `<div class="params">
       <div class="param"><span>Riesgo</span><b>${p.riskPct}%</b></div><div class="param"><span>Entrada</span><b>${p.positions} × ${(p.riskPct / p.positions).toFixed(2)}%</b></div>
       <div class="param"><span>SL máximo</span><b>${p.slPoints} pts</b></div><div class="param"><span>Máx. trades/día</span><b>${p.maxTrades}</b></div>
       <div class="param"><span>Espera entre trades</span><b>${p.waitMin} min</b></div><div class="param"><span>Horario</span><b>${p.sessionStart}–${p.sessionEnd}</b></div>
-      <div class="param"><span>Bloqueo tras 2 SL</span><b>hasta ${p.lockUntil}</b></div><div class="param"><span>Parar al ganar</span><b>${p.stopAfterR}R (TP2)</b></div></div>`;
+      <div class="param"><span>Bloqueo tras 2 SL</span><b>hasta ${p.lockUntil}</b></div><div class="param"><span>Parar al ganar</span><b>${p.stopAfterR}R (TP2)</b></div>
+      <div class="param"><span>Riesgo por trade</span><b>$${p.riskUSD}</b></div><div class="param"><span>Límite del día</span><b>+$${p.dayProfit} / −$${p.dayLoss}</b></div></div>`;
   const sec = s => `<div class="card plan-sec"><header><h3>${ed ? `<input type="text" value="${esc(s.title)}" data-change="secTitle" data-id="${s.id}">` : esc(s.title)}</h3>
      ${ed ? `<button class="icon-btn" data-action="secMove" data-id="${s.id}" data-dir="-1" title="Subir">↑</button><button class="icon-btn" data-action="secMove" data-id="${s.id}" data-dir="1" title="Bajar">↓</button>
      <button class="icon-btn" data-action="secCol" data-id="${s.id}" title="Cambiar de columna">⇆</button><button class="icon-btn" data-action="secDel" data-id="${s.id}" title="Eliminar">🗑</button>` : ''}</header>
      <div class="card-body">${ed ? `<textarea rows="8" data-change="secBody" data-id="${s.id}">${esc(s.body)}</textarea><div class="muted small">Usa "- " para viñetas, "1. " para pasos y **texto** para negritas.</div>` : `<div class="body">${md(s.body)}</div>`}</div></div>`;
   const cols = [1, 2].map(c => `<div>${P.sections.filter(s => (s.col || 1) === c).map(sec).join('')}</div>`).join('');
-  const rules = ed ? `<div id="rulesEd">${P.rules.map(r => `<div class="row" style="margin-bottom:6px"><input type="text" value="${esc(r.text)}" data-change="ruleText" data-id="${r.id}" style="flex:1"><button class="icon-btn" data-action="ruleDel" data-id="${r.id}">🗑</button></div>`).join('')}<button class="btn sm" data-action="ruleAdd">＋ Regla</button></div>`
-    : `<ol style="margin:0;padding-left:22px">${P.rules.map(r => `<li style="margin-bottom:4px">${esc(r.text)}</li>`).join('')}</ol>`;
+  const rules = P.ruleSections.map(sc => `<div style="margin-bottom:8px"><b>${esc(sc.title)}</b><ul style="margin:4px 0 0;padding-left:22px">${P.rules.filter(r => r.sec === sc.id).map(r => `<li>${esc(r.text)}</li>`).join('')}</ul></div>`).join('') + `<button class="btn sm" data-action="tab" data-tab="checklist">✏️ Marcar o editar en la pestaña Checklist</button>`;
   const versions = P.versions.length ? P.versions.slice().reverse().map(v => `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><b>${fmtDate(v.date.slice(0, 10))}</b><span class="muted">${esc(v.note || '')}</span><span class="spacer"></span><button class="btn sm" data-action="verView" data-id="${v.id}">Ver</button><button class="btn sm" data-action="verRestore" data-id="${v.id}">Restaurar</button></div>`).join('') : '<div class="muted">Aún no guardas versiones. Cada vez que cambies reglas importantes, guarda una versión para ver tu evolución.</div>';
   return `<div class="${rd ? 'reading' : ''}">
    <div class="plan-head"><div>
@@ -1016,7 +1072,7 @@ function vPlan() {
    ${card('p-params', 'Parámetros (los usa el semáforo y el análisis)', params)}
    <div class="plan-cols">${cols}</div>
    ${ed ? `<div class="row" style="margin-bottom:14px"><button class="btn" data-action="secAdd">＋ Agregar sección</button></div>` : ''}
-   ${card('p-rules', '✅ Checklist antes de cada entrada (se usa en cada trade)', rules)}
+   ${card('p-rules', '✅ ' + esc(P.checkTitle || 'Checklist') + ' (se usa en cada trade)', rules)}
    ${card('p-versions', '🕑 Historial de versiones del plan', versions)}
   </div>`;
 }
@@ -1243,13 +1299,182 @@ function vSettings() {
    ${card('s-tabs', '👁 Pestañas visibles', `<div class="checklist">${TABS.filter(([k]) => k !== 'settings').map(([k, l]) => `<label><input type="checkbox" ${s.hiddenTabs[k] ? '' : 'checked'} data-change="tabVis" data-k="${k}">${l}</label>`).join('')}</div>
       ${Object.entries(s.hiddenCards).filter(([, v]) => v).length ? `<p class="small muted" style="margin-bottom:6px">Secciones ocultas:</p><div class="row">${Object.entries(s.hiddenCards).filter(([, v]) => v).map(([k, v]) => `<button class="btn sm" data-action="showCard" data-key="${k}">👁 ${esc(typeof v === 'string' ? v : k)}</button>`).join('')}</div>` : ''}`)}
    </div>
-   ${card('s-acc', '🏦 Cuentas', accs + '<button class="btn sm" data-action="accAdd">＋ Agregar cuenta</button>')}
+   ${card('s-acc', '🏦 Cuentas', `<p class="small" style="margin-top:0">Tus cuentas (fondeo, real, demo) se administran en la pestaña <b>Cuentas de fondeo</b>.</p><button class="btn sm" data-action="tab" data-tab="fondeo">Ir a Cuentas de fondeo</button>`)}
    ${card('s-lists', '🏷 Listas (emociones, errores, setups)', `<div class="grid g3">${lists}</div>`)}
    ${card('s-ai', '🤖 IA (opcional)', `
       <p class="small">El análisis de patrones funciona <b>sin IA externa y gratis</b>. Si quieres además conversar con Claude dentro del journal, crea una clave en <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> y pégala aquí. Se cobra por uso a esa cuenta de API (no usa tu plan de Claude). La clave queda guardada solo en este dispositivo y no se incluye en los respaldos.</p>
       <div class="fgrid"><label class="f">Clave de API<input type="password" value="${esc(s.ai.apiKey)}" data-change="setAI" data-k="apiKey" placeholder="sk-ant-…" autocomplete="off"></label>
       <label class="f">Modelo${sel('m', [['claude-opus-5-5', 'Claude Opus 5.5 (el más completo)'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (equilibrado)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (el más económico)']], s.ai.model, 'data-change="setAI" data-k="model"')}</label></div>`)}
    ${card('s-danger', '⚠️ Zona de peligro', `<div class="row"><button class="btn danger" data-action="delDemo">Borrar datos de ejemplo</button><button class="btn danger" data-action="wipe">Borrar TODO</button></div>`)}`;
+}
+
+/* ---------- Checklist diario ---------- */
+function ckDay(d) { S.checkDays = S.checkDays || {}; return S.checkDays[d] || (S.checkDays[d] = { checked: {} }); }
+function ckProgress(d) { const day = (S.checkDays || {})[d] || {}, tot = S.plan.rules.length, done = S.plan.rules.filter(r => day.checked && day.checked[r.id]).length; return { tot, done, pct: tot ? done / tot : 0 }; }
+function vChecklist() {
+  const P = S.plan, d = S.ui.ckDate || todayISO(), ed = S.ui.ckEdit, day = (S.checkDays || {})[d] || { checked: {} }, pr = ckProgress(d);
+  const sec = (sc, i) => {
+    const items = P.rules.filter(r => r.sec === sc.id);
+    if (ed) return `<div class="card"><header><h3><input type="text" value="${esc(sc.title)}" data-change="ckSecTitle" data-id="${sc.id}"></h3>
+        <button class="icon-btn" data-action="ckSecMove" data-id="${sc.id}" data-dir="-1" title="Subir">↑</button><button class="icon-btn" data-action="ckSecMove" data-id="${sc.id}" data-dir="1" title="Bajar">↓</button><button class="icon-btn" data-action="ckSecDel" data-id="${sc.id}" title="Eliminar sección">🗑</button></header>
+        <div class="card-body">${items.map(r => `<div class="ck-edit-row"><input type="text" value="${esc(r.text)}" data-change="ruleText" data-id="${r.id}"><button class="icon-btn" data-action="ruleMove" data-id="${r.id}" data-dir="-1">↑</button><button class="icon-btn" data-action="ruleMove" data-id="${r.id}" data-dir="1">↓</button><button class="icon-btn" data-action="ruleDel" data-id="${r.id}">🗑</button></div>`).join('')}
+        <button class="btn sm" data-action="ruleAdd" data-sec="${sc.id}">＋ Agregar punto</button></div></div>`;
+    const n = items.filter(r => day.checked && day.checked[r.id]).length;
+    return card('ck-' + sc.id, `${esc(sc.title)} <span class="muted small" data-ckcount="${sc.id}">${n}/${items.length}</span>`, `<div class="checklist">${items.map(r => `<label><input type="checkbox" data-change="ckItem" data-id="${r.id}" data-sec="${sc.id}" ${day.checked && day.checked[r.id] ? 'checked' : ''}>${esc(r.text)}</label>`).join('')}</div>`);
+  };
+  const P2 = P.params;
+  const dayCard = card('ck-day', '🧭 Mi sesgo y datos del día', `
+    <div class="seg" style="margin-bottom:12px">${['COMPRAS', 'VENTAS', 'NO OPERO'].map(b => `<button class="${day.bias === b ? 'on' : ''}" data-action="ckBias" data-v="${b}">${b === 'COMPRAS' ? '🟢 ' : b === 'VENTAS' ? '🔴 ' : '⛔ '}${b}</button>`).join('')}</div>
+    <div class="fgrid">
+      <label class="f">Alto de Asia<input type="number" step="any" inputmode="decimal" value="${esc(day.asiaHigh ?? '')}" data-change="ckField" data-f="asiaHigh"></label>
+      <label class="f">Bajo de Asia<input type="number" step="any" inputmode="decimal" value="${esc(day.asiaLow ?? '')}" data-change="ckField" data-f="asiaLow"></label>
+      <label class="f">¿Asia/Londres ya barrieron liquidez?${sel('swept', [['', '—'], ['si', 'Sí, ya barrieron'], ['no', 'No, falta que NY la barra']], day.swept, 'data-change="ckField" data-f="swept"')}</label>
+      <label class="f wide">Niveles, POI y notas del día<textarea rows="3" data-change="ckField" data-f="notes" placeholder="Ej. Alto semanal 21,450 sin tomar · POI H4 OBIM 21,180 · …">${esc(day.notes || '')}</textarea></label>
+    </div>`);
+  const lotCard = card('ck-lots', '💵 Calculadora de lotes', `<div class="fgrid" style="align-items:end">
+      <label class="f">Riesgo por trade ($)<input type="number" step="any" inputmode="decimal" id="lotRisk" value="${P2.riskUSD ?? 100}" data-input="lotCalc"></label>
+      <label class="f">Puntos de SL<input type="number" step="any" inputmode="decimal" id="lotSL" placeholder="ej. 40" data-input="lotCalc"></label>
+      <div><div class="muted small">Lotes</div><div class="lot-out" id="lotOut">—</div></div></div>
+      <div class="muted small" style="margin-top:6px">Lotes = $riesgo ÷ puntos de SL (valor de $1 por punto por lote, como en tu checklist). Límite del día: +$${P2.dayProfit} / −$${P2.dayLoss}.</div>`);
+  const hist = Object.keys(S.checkDays || {}).sort().reverse().slice(0, 30).map(k => { const p = ckProgress(k), b = S.checkDays[k].bias; return `<div class="an-item ${k === d ? 'active' : ''}" data-action="setUi" data-path="ckDate" data-value="${k}"><b style="flex:1;text-transform:capitalize">${fmtDateLong(k)}</b>${b ? `<span class="tag ${b === 'COMPRAS' ? 'W' : b === 'VENTAS' ? 'L' : 'BE'}">${b}</span>` : ''}<span class="${p.pct >= 0.99 ? 'pos' : p.pct >= 0.7 ? 'warn' : 'neg'}">${p.done}/${p.tot}</span></div>`; }).join('');
+  return `<div class="plan-head"><div>
+      ${ed ? `<input type="text" value="${esc(P.checkTitle || '')}" data-change="planField" data-f="checkTitle" style="font-size:22px;font-weight:800;margin-bottom:6px"><input type="text" value="${esc(P.checkSub || '')}" data-change="planField" data-f="checkSub">`
+      : `<h2 class="plan-title">✅ ${esc(P.checkTitle || 'Checklist')}</h2><div class="muted">${esc(P.checkSub || '')}</div>`}
+    </div><div class="row">
+      ${ed ? '' : `<input type="date" value="${d}" data-change="setUi" data-path="ckDate" style="width:auto">${d !== todayISO() ? '<button class="btn" data-action="setUi" data-path="ckDate" data-value="">Hoy</button>' : ''}`}
+      <button class="btn ${ed ? 'primary' : ''}" data-action="ckEditToggle">${ed ? '✓ Terminar edición' : '✏️ Editar checklist'}</button>
+      ${ed ? '' : '<button class="btn" data-action="ckClear">Desmarcar todo</button>'}
+    </div></div>
+    ${ed ? `<div class="banner small">Modo edición: cambia el texto de cualquier punto, agrega puntos o secciones, o reordénalos. Se guarda solo.</div>` : `
+    <div class="card"><div class="card-body"><div class="row"><b style="text-transform:capitalize">${fmtDateLong(d)}</b><span class="spacer"></span><b id="ckProgTxt" class="${pr.pct >= 0.99 ? 'pos' : ''}">${pr.done}/${pr.tot} · ${Math.round(pr.pct * 100)}%</b></div>
+      <div class="prog ${pr.pct >= 0.99 ? '' : 'warn'}" id="ckProg"><div style="width:${pr.pct * 100}%"></div></div>
+      <div class="muted small">Cada casilla que marcas se guarda sola. Al registrar un trade de este día, el checklist se copia automáticamente.</div></div></div>
+    ${hiddenBar('ck-')}${dayCard}`}
+    <div class="grid ${ed ? '' : 'g2'}" style="align-items:start">${P.ruleSections.map(sec).join('')}</div>
+    ${ed ? '<button class="btn" data-action="ckSecAdd">＋ Agregar sección</button>' : `${lotCard}${card('ck-hist', '🗓 Historial de checklists', hist || '<div class="muted">Aún no hay días guardados.</div>')}`}`;
+}
+
+/* ---------- Cuentas de fondeo ---------- */
+const ACC_STATUS = ['Activa', 'Aprobada', 'Fondeada', 'Perdida', 'Cerrada'];
+const ACC_PHASE = ['Fase 1', 'Fase 2', 'Fondeada', 'Real', 'Demo'];
+function accData(a, bal) {
+  const ts = sortTrades(S.trades.filter(t => t.mode === 'real' && t.accountId === a.id)), T = todayISO();
+  const tradePnl = sum(ts.map(t => t.pnl || 0));
+  const inv = (S.investments || []).filter(i => i.accountId === a.id);
+  const payouts = sum(inv.filter(i => i.type === 'payout').map(i => +i.amount || 0));
+  const spent = sum(inv.filter(i => invSign(i.type) < 0).map(i => +i.amount || 0));
+  return { ts, tradePnl, payouts, spent, today: sum(ts.filter(t => t.date === T).map(t => t.pnl || 0)), balance: bal['acc:' + a.id], st: computeStats(ts, '$') };
+}
+function vFondeo() {
+  const bal = balances();
+  const accs = [...S.settings.accounts].sort((x, y) => (['Perdida', 'Cerrada'].includes(x.status) ? 1 : 0) - (['Perdida', 'Cerrada'].includes(y.status) ? 1 : 0));
+  const all = accs.map(a => ({ a, d: accData(a, bal) }));
+  const active = all.filter(x => !['Perdida', 'Cerrada'].includes(x.a.status));
+  const top = `<div class="kpis" style="margin-bottom:14px">${kpi('Cuentas activas', active.length, `${all.length} en total`)}${kpi('Saldo total (activas)', money(sum(active.map(x => x.d.balance)), false))}${kpi('Ganancia por trading', `<span class="${cls(sum(all.map(x => x.d.tradePnl)))}">${money(sum(all.map(x => x.d.tradePnl)))}</span>`, 'todas las cuentas')}${kpi('Retirado', money(sum(all.map(x => x.d.payouts)), false), 'payouts')}</div>`;
+  const cardFor = ({ a, d }) => {
+    const init = +a.initial || 0, target = +a.profitTarget || 0, maxDD = +a.maxDD || 0, dailyDD = +a.dailyDD || 0;
+    const floor = init - maxDD, room = d.balance - floor, dayRoom = dailyDD + d.today;
+    const tgt = target ? `<div class="small" style="margin-top:10px">🎯 Meta: ${money(d.tradePnl)} de ${money(target, false)} (${fmtPct(Math.max(0, d.tradePnl) / target, 0)})</div><div class="prog"><div style="width:${Math.min(100, Math.max(0, d.tradePnl / target * 100))}%"></div></div>` : '';
+    const dd = maxDD ? `<div class="small" style="margin-top:8px">🛡 Drawdown máximo: te quedan <b class="${room < maxDD * 0.3 ? 'neg' : ''}">${money(room, false)}</b> antes de ${money(floor, false)}</div><div class="prog ${room < maxDD * 0.3 ? 'neg' : 'warn'}"><div style="width:${Math.min(100, Math.max(0, (maxDD - room) / maxDD * 100))}%"></div></div>` : '';
+    const ddd = dailyDD ? `<div class="small" style="margin-top:8px">📅 Pérdida diaria: hoy ${money(d.today)} · te quedan <b class="${dayRoom < dailyDD * 0.3 ? 'neg' : ''}">${money(dayRoom, false)}</b></div>` : '';
+    const open = S.ui.fondeoOpen === a.id;
+    let rows = '';
+    if (open) {
+      let b = init; const ev = [...d.ts.map(t => ({ k: tkey(t), t })), ...(S.investments || []).filter(i => i.accountId === a.id && i.type === 'payout').map(i => ({ k: i.date + ' 23:59', i }))].sort((x, y) => x.k < y.k ? -1 : 1);
+      const lines = ev.map(e => { if (e.t) { b += e.t.pnl || 0; const o = outcome(e.t); return `<tr class="clickable" data-action="editTrade" data-id="${e.t.id}"><td>${fmtDate(e.t.date)}</td><td>${esc(e.t.time || '')}</td><td>${e.t.direction === 'short' ? '🔴 Venta' : '🟢 Compra'} ${esc(e.t.instrument || '')}${e.t.lots ? ' · ' + e.t.lots + ' lotes' : ''}</td><td><span class="tag ${o}">${o}</span></td><td class="num ${cls(e.t.pnl)}">${money(e.t.pnl)}</td><td class="num">${money(b, false)}</td></tr>`; } b -= +e.i.amount || 0; return `<tr class="clickable" data-action="editInv" data-id="${e.i.id}"><td>${fmtDate(e.i.date)}</td><td></td><td>💸 Retiro</td><td></td><td class="num neg">${money(-(+e.i.amount || 0))}</td><td class="num">${money(b, false)}</td></tr>`; });
+      rows = `<div class="tbl-wrap" style="margin-top:12px;max-height:420px;overflow:auto"><table class="tbl"><thead><tr><th>Fecha</th><th>Hora</th><th>Operación</th><th>W/L</th><th class="num">Resultado</th><th class="num">Saldo</th></tr></thead><tbody><tr><td colspan="5" class="muted">Saldo inicial</td><td class="num">${money(init, false)}</td></tr>${lines.reverse().join('') || ''}</tbody></table></div><div class="muted small" style="margin-top:4px">Lo más reciente arriba. Toca una operación para editarla.</div>`;
+    }
+    const stTag = a.status === 'Perdida' ? 'L' : a.status === 'Cerrada' ? '' : a.status === 'Activa' ? 'blue' : 'W';
+    return card('f-' + a.id, `${esc(a.name)} <span class="tag ${stTag}">${esc(a.status || 'Activa')}</span> <span class="tag">${esc(a.phase || a.type || '')}</span>`, `
+      <div class="muted small" style="margin-bottom:8px">${esc(a.firm || '')}${a.size ? ' · cuenta de ' + money(+a.size, false) : ''}${a.purchaseDate ? ' · desde ' + fmtDate(a.purchaseDate) : ''}${d.spent ? ' · invertido ' + money(d.spent, false) : ''}</div>
+      <div class="kpis">${kpi('Saldo actual', money(d.balance, false), 'inicial ' + money(init, false))}${kpi('Ganancia trading', `<span class="${cls(d.tradePnl)}">${money(d.tradePnl)}</span>`, init ? fmtSPct(d.tradePnl / init * 100) : '')}${kpi('Hoy', `<span class="${cls(d.today)}">${money(d.today)}</span>`)}${kpi('Operaciones', d.st.n, `win rate ${fmtPct(d.st.wr, 0)}`)}${d.payouts ? kpi('Retirado', money(d.payouts, false)) : ''}</div>
+      ${tgt}${dd}${ddd}
+      ${a.notes ? `<div class="textblock" style="margin-top:10px">${esc(a.notes)}</div>` : ''}
+      <div class="row" style="margin-top:12px"><button class="btn primary sm" data-action="quickOp" data-acc="${a.id}">＋ Operación</button><button class="btn sm" data-action="toggleFondeo" data-id="${a.id}">${open ? 'Ocultar movimientos' : '📜 Ver movimientos'}</button><button class="btn sm" data-action="payoutAcc" data-acc="${a.id}">💸 Registrar retiro</button><button class="btn sm" data-action="editAcc" data-id="${a.id}">✏️ Editar cuenta</button></div>
+      ${rows}`);
+  };
+  return `${demoBanner()}<h2 class="view-title">Cuentas de fondeo</h2><p class="view-sub">Cada cuenta con su saldo, sus compras y ventas, su meta y sus límites de drawdown.</p>
+    <div class="row" style="margin-bottom:14px"><span class="spacer"></span><button class="btn primary" data-action="newAcc">＋ Nueva cuenta</button></div>
+    ${top}${hiddenBar('f-')}${all.map(cardFor).join('')}`;
+}
+function accountForm(id) {
+  const a = id ? S.settings.accounts.find(x => x.id === id) : { status: 'Activa', phase: 'Fase 1', purchaseDate: todayISO() };
+  const n = (k, l, ph = '') => `<label class="f">${l}<input type="number" step="any" inputmode="decimal" name="${k}" value="${a[k] ?? ''}" placeholder="${ph}"></label>`;
+  const body = `<form id="modalForm" onsubmit="return false"><div class="fgrid">
+    <label class="f wide">Nombre de la cuenta<input type="text" name="name" value="${esc(a.name || '')}" placeholder="Ej. FTMO 50K #1" required></label>
+    <label class="f">Empresa de fondeo<input type="text" name="firm" value="${esc(a.firm || '')}" placeholder="FTMO, Apex, Topstep…"></label>
+    <label class="f">Fase${sel('phase', ACC_PHASE, a.phase)}</label>
+    <label class="f">Estado${sel('status', ACC_STATUS, a.status)}</label>
+    ${n('size', 'Tamaño de la cuenta ($)', '50000')}${n('initial', 'Saldo inicial ($)', 'igual al tamaño')}
+    <label class="f">Fecha de compra / inicio<input type="date" name="purchaseDate" value="${a.purchaseDate || ''}"></label>
+    ${n('cost', 'Costo de la cuenta ($)', 'lo que pagaste')}${n('profitTarget', 'Meta de ganancia ($)', 'ej. 3000')}${n('maxDD', 'Drawdown máximo ($)', 'ej. 2500')}${n('dailyDD', 'Pérdida diaria máx. ($)', 'ej. 1000')}
+    <label class="f wide">Notas / reglas de la cuenta<textarea name="notes">${esc(a.notes || '')}</textarea></label>
+    ${id ? '' : `<label class="chip" style="width:max-content"><input type="checkbox" name="regInv" checked>Registrar el costo en "Inversión en cuentas"</label>`}
+  </div></form>`;
+  openModal(id ? 'Editar cuenta' : 'Nueva cuenta de fondeo', body, 'Guardar', async () => {
+    const f = fd(); if (!f.get('name')) { toast('Escribe un nombre para la cuenta'); return false; }
+    const o = { ...a, id: a.id || uid(), name: f.get('name'), firm: f.get('firm'), phase: f.get('phase'), status: f.get('status'), type: f.get('phase'), size: num(f.get('size')), purchaseDate: f.get('purchaseDate'), cost: num(f.get('cost')), profitTarget: num(f.get('profitTarget')), maxDD: num(f.get('maxDD')), dailyDD: num(f.get('dailyDD')), notes: f.get('notes') };
+    o.initial = num(f.get('initial')) ?? o.size ?? 0; o.updated = new Date().toISOString();
+    const i = S.settings.accounts.findIndex(x => x.id === o.id); if (i >= 0) S.settings.accounts[i] = o; else S.settings.accounts.push(o);
+    if (!id && f.get('regInv') && o.cost) S.investments.push({ id: uid(), date: o.purchaseDate || todayISO(), type: 'buy', firm: o.firm, accountId: o.id, amount: o.cost, note: 'Compra de ' + o.name, media: [], created: new Date().toISOString(), updated: new Date().toISOString() });
+    await save(); toast('Cuenta guardada ✓');
+  }, id ? `<button class="btn danger" data-action="accDel" data-id="${id}">🗑 Eliminar cuenta</button>` : '');
+}
+function quickOpForm(accId) {
+  const body = `<form id="modalForm" onsubmit="return false"><div class="fgrid">
+    <label class="f">Cuenta${sel('accountId', accOpts(false), accId)}</label>
+    <label class="f">Fecha<input type="date" name="date" value="${todayISO()}"></label>
+    <label class="f">Hora<input type="time" name="time" value="${nowHM()}"></label>
+    <label class="f">Operación${sel('direction', [['long', '🟢 Compra'], ['short', '🔴 Venta']], ((S.checkDays || {})[todayISO()] || {}).bias === 'VENTAS' ? 'short' : 'long')}</label>
+    <label class="f">Instrumento<input type="text" name="instrument" value="${esc(S.settings.instrument)}"></label>
+    <label class="f">Lotes<input type="number" step="any" inputmode="decimal" name="lots"></label>
+    <label class="f">SL (puntos)<input type="number" step="any" inputmode="decimal" name="slPoints"></label>
+    <label class="f">Resultado $<input type="number" step="any" inputmode="decimal" name="pnl" placeholder="ej. 150 o -100" required></label>
+    <label class="f wide">Nota<input type="text" name="analysis" placeholder="Qué pasó en esta operación…"></label></div>
+    <div style="margin-top:12px">${mediaEditor([])}</div>
+    <p class="muted small">El checklist del día se copia solo. Para emociones, errores y análisis completo, edita la operación luego en el Journal.</p></form>`;
+  openModal('Nueva operación', body, 'Guardar operación', async () => {
+    const f = fd(), pnl = num(f.get('pnl')); if (pnl == null) { toast('Escribe el resultado en $'); return false; }
+    const date = f.get('date') || todayISO(), ck = (S.checkDays || {})[date];
+    const P = S.plan.params, t = { id: uid(), mode: 'real', accountId: f.get('accountId'), date, time: f.get('time'), instrument: f.get('instrument'), direction: f.get('direction'), lots: num(f.get('lots')), slPoints: num(f.get('slPoints')), pnl, r: P.riskUSD ? +(pnl / P.riskUSD).toFixed(2) : null, analysis: f.get('analysis'), zones: [], errors: [], rules: ck && ck.checked ? { ...ck.checked } : {}, rulesReviewed: !!ck, created: new Date().toISOString() };
+    t.media = await commitME(); t.updated = t.created; S.trades.push(t); await save(); toast('Operación guardada ✓');
+  });
+}
+
+/* ---------- Inversión en cuentas ---------- */
+function vInvest() {
+  const F = S.ui.inv, all = [...(S.investments || [])].sort((a, b) => a.date < b.date ? 1 : -1);
+  const list = F.type === 'all' ? all : F.type === 'out' ? all.filter(i => invSign(i.type) < 0) : all.filter(i => invSign(i.type) > 0);
+  const spent = sum(all.filter(i => invSign(i.type) < 0).map(i => +i.amount || 0)), payouts = sum(all.filter(i => i.type === 'payout').map(i => +i.amount || 0)), refunds = sum(all.filter(i => i.type === 'refund').map(i => +i.amount || 0));
+  const net = payouts + refunds - spent;
+  const rowsOf = (fn) => { const g = {}; all.forEach(i => { const k = fn(i); g[k] = g[k] || { key: k, n: 0, net: 0, wr: null }; g[k].n++; g[k].net += invSign(i.type) * (+i.amount || 0); }); return Object.values(g); };
+  const table = list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Tipo</th><th>Empresa</th><th>Cuenta</th><th class="num">Monto</th><th>Nota</th></tr></thead><tbody>${list.map(i => `<tr class="clickable" data-action="editInv" data-id="${i.id}"><td>${fmtDate(i.date)}</td><td>${invSign(i.type) > 0 ? '💸' : '🧾'} ${esc(invLabel(i.type))}</td><td>${esc(i.firm || '')}</td><td>${esc(i.accountId ? accountName(i.accountId) : '')}</td><td class="num ${invSign(i.type) > 0 ? 'pos' : 'neg'}">${money(invSign(i.type) * (+i.amount || 0))}</td><td class="muted small">${esc((i.note || '').slice(0, 60))}${(i.media || []).length ? ' 📎' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Aún no hay movimientos. Registra lo que has pagado por cuentas (compras, resets, activaciones) y lo que has retirado.</div>';
+  return `${demoBanner()}<h2 class="view-title">Inversión en cuentas</h2><p class="view-sub">Cuánto has invertido en cuentas de fondeo, cuánto has retirado y si el negocio va en ganancia.</p>
+    <div class="row" style="margin-bottom:14px">${sel('t', [['all', 'Todos los movimientos'], ['out', 'Solo gastos'], ['in', 'Solo retiros / reembolsos']], F.type, 'data-change="setUi" data-path="inv.type" style="width:auto"')}<span class="spacer"></span><button class="btn" data-action="newInv" data-type="buy">🧾 ＋ Gasto</button><button class="btn primary" data-action="newInv" data-type="payout">💸 ＋ Retiro</button></div>
+    ${card('i-kpi', '📊 Resumen', `<div class="kpis">${kpi('Total invertido', `<span class="neg">${money(-spent)}</span>`, `${all.filter(i => i.type === 'buy').length} cuentas compradas`)}${kpi('Total retirado', `<span class="pos">${money(payouts)}</span>`, `${all.filter(i => i.type === 'payout').length} retiros`)}${refunds ? kpi('Reembolsos', money(refunds)) : ''}${kpi('Resultado neto', `<span class="${cls(net)}">${money(net)}</span>`, net >= 0 ? 'ya recuperaste tu inversión' : 'te falta para recuperar la inversión')}${kpi('Retorno', spent ? fmtSPct(net / spent * 100, 0) : '—', 'sobre lo invertido')}</div>`)}
+    ${card('i-list', '🗂 Movimientos', table)}
+    <div class="grid g2">${card('i-firm', 'Neto por empresa', hbars(rowsOf(i => i.firm || 'Sin empresa'), '$'))}${card('i-month', 'Neto por mes', hbars(rowsOf(i => i.date.slice(0, 7)).sort((a, b) => a.key < b.key ? -1 : 1).map(r => ({ ...r, key: MONTHS[+r.key.slice(5) - 1].slice(0, 3) + ' ' + r.key.slice(0, 4) })), '$'))}</div>`;
+}
+function invForm(id, preset = {}) {
+  const i = id ? S.investments.find(x => x.id === id) : { date: todayISO(), type: 'buy', media: [], ...preset };
+  if (!id && preset.accountId && !preset.firm) i.firm = S.settings.accounts.find(a => a.id === preset.accountId)?.firm || '';
+  const firms = [...new Set([...S.settings.accounts.map(a => a.firm), ...S.investments.map(x => x.firm)].filter(Boolean))];
+  const body = `<form id="modalForm" onsubmit="return false"><div class="fgrid">
+    <label class="f">Fecha<input type="date" name="date" value="${i.date}"></label>
+    <label class="f">Tipo${sel('type', INV_TYPES.map(t => [t[0], t[1]]), i.type)}</label>
+    <label class="f">Monto ($)<input type="number" step="any" inputmode="decimal" name="amount" value="${i.amount ?? ''}" required placeholder="siempre positivo"></label>
+    <label class="f">Empresa<input type="text" name="firm" value="${esc(i.firm || '')}" list="firmList"><datalist id="firmList">${firms.map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+    <label class="f">Cuenta (opcional)${sel('accountId', [['', '— Ninguna —'], ...accOpts(false)], i.accountId)}</label>
+    <label class="f wide">Nota<input type="text" name="note" value="${esc(i.note || '')}" placeholder="Ej. Reset FTMO 50K, retiro de octubre…"></label></div>
+    <p class="muted small">Un retiro ligado a una cuenta también se descuenta de su saldo.</p>
+    <div style="margin-top:8px">${mediaEditor(i.media)}</div></form>`;
+  openModal(id ? 'Editar movimiento' : 'Nuevo movimiento', body, 'Guardar', async () => {
+    const f = fd(), amount = num(f.get('amount')); if (amount == null || amount <= 0) { toast('Escribe un monto mayor a 0'); return false; }
+    const o = { ...i, id: i.id || uid(), date: f.get('date') || todayISO(), type: f.get('type'), amount, firm: f.get('firm'), accountId: f.get('accountId') || null, note: f.get('note') };
+    o.media = await commitME(); o.created = o.created || new Date().toISOString(); o.updated = new Date().toISOString();
+    const k = S.investments.findIndex(x => x.id === o.id); if (k >= 0) S.investments[k] = o; else S.investments.push(o);
+    await save(); toast('Movimiento guardado ✓');
+  }, id ? `<button class="btn danger" data-action="delInv" data-id="${id}">🗑 Eliminar</button>` : '');
 }
 
 /* =========================================================
@@ -1272,6 +1497,7 @@ function tradeForm(id, mode, copy) {
   const src = id ? S.trades.find(x => x.id === id) : null;
   const t = src ? structuredClone(src) : { mode, accountId: S.ui.real.account !== 'all' ? S.ui.real.account : S.settings.accounts[0]?.id, date: todayISO(), time: mode === 'real' ? nowHM() : '', instrument: S.settings.instrument, direction: 'long', zones: [], rules: {}, errors: [], media: [], emotionLevel: 3 };
   if (copy) { delete t.id; t.media = []; t.date = todayISO(); }
+  if (!src && mode === 'real') { const ck = (S.checkDays || {})[t.date]; if (ck && ck.checked) t.rules = { ...ck.checked }; if (ck && ck.bias === 'VENTAS') t.direction = 'short'; }
   mode = t.mode;
   const s = S.settings;
   const n = (name, label, ph = '') => `<label class="f">${label}<input type="number" step="any" inputmode="decimal" name="${name}" value="${t[name] ?? ''}" placeholder="${ph}"></label>`;
@@ -1291,8 +1517,8 @@ function tradeForm(id, mode, copy) {
    <div style="margin-top:12px"><div class="muted small" style="margin-bottom:6px;font-weight:600">Zona / temporalidad</div><div class="chips">${s.zones.map(z => `<label class="chip"><input type="checkbox" name="zones" value="${esc(z)}" ${(t.zones || []).includes(z) ? 'checked' : ''}>${esc(z)}</label>`).join('')}</div></div>
    <div class="muted small" style="margin-top:8px">Si dejas vacío "Puntos" o "R", se calculan con entrada/salida y SL.</div>
    </div></details>
-   <details class="sec" open><summary>✅ Checklist del plan</summary><div class="sec-body"><div class="checklist">${S.plan.rules.map(r => `<label><input type="checkbox" name="rules" value="${r.id}" ${t.rules && t.rules[r.id] ? 'checked' : ''}>${esc(r.text)}</label>`).join('')}</div>
-     <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-action="checkAll">Marcar todo</button><span class="muted small">Marca solo lo que realmente cumpliste.</span></div></div></details>
+   <details class="sec" open><summary>✅ ${esc(S.plan.checkTitle || 'Checklist')}</summary><div class="sec-body">${S.plan.ruleSections.map(sc => `<div class="muted small" style="font-weight:700;margin:8px 0 4px">${esc(sc.title)}</div><div class="checklist">${S.plan.rules.filter(r => r.sec === sc.id).map(r => `<label><input type="checkbox" name="rules" value="${r.id}" ${t.rules && t.rules[r.id] ? 'checked' : ''}>${esc(r.text)}</label>`).join('')}</div>`).join('')}
+     <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-action="checkAll">Marcar todo</button><button type="button" class="btn sm" data-action="checkFromDay">Copiar del checklist del día</button><span class="muted small">Marca solo lo que realmente cumpliste.</span></div></div></details>
    <details class="sec" open><summary>🧠 Emociones</summary><div class="sec-body"><div class="fgrid">
      <label class="f">Emoción antes de entrar${sel('emotion', ['', ...s.emotions], t.emotion)}</label>
      <label class="f">Intensidad (1 tranquila – 5 muy fuerte)<input type="range" min="1" max="5" name="emotionLevel" value="${t.emotionLevel || 3}"></label>
@@ -1319,6 +1545,7 @@ function tradeForm(id, mode, copy) {
     o.rules = {}; f.getAll('rules').forEach(r => o.rules[r] = true); o.rulesReviewed = true;
     if (o.points == null && o.entry != null && o.exit != null) o.points = +((o.exit - o.entry) * (o.direction === 'short' ? -1 : 1)).toFixed(2);
     if (o.r == null && o.points != null && o.slPoints) o.r = +(o.points / o.slPoints).toFixed(2);
+    if (o.r == null && o.pnl != null && S.plan.params.riskUSD) o.r = +(o.pnl / S.plan.params.riskUSD).toFixed(2);
     if (o.pnl == null && o.r == null) { toast('Indica el resultado en $ o en R (o entrada/salida + SL)'); return false; }
     o.media = await commitME();
     o.created = o.created || new Date().toISOString(); o.updated = new Date().toISOString();
@@ -1370,7 +1597,8 @@ function logForm(id, preset = {}) {
    ========================================================= */
 function anDataForAI(a) {
   const ts = sortTrades(filterTrades({ mode: a.mode, account: a.account, from: a.from, to: a.to })).slice(-400);
-  const rules = S.plan.rules.map(r => r.text);
+  const rules = S.plan.ruleSections.map(sc => ({ seccion: sc.title, puntos: S.plan.rules.filter(r => r.sec === sc.id).map(r => r.text) }));
+  const ckDays = Object.entries(S.checkDays || {}).filter(([d]) => (!a.from || d >= a.from) && (!a.to || d <= a.to)).map(([d, v]) => ({ fecha: d, sesgo: v.bias || null, cumplido: Math.round(S.plan.rules.filter(r => v.checked && v.checked[r.id]).length / Math.max(1, S.plan.rules.length) * 100) + '%', notas: (v.notes || '').slice(0, 200) }));
   return {
     plan: { titulo: S.plan.title, parametros: S.plan.params, secciones: S.plan.sections.map(s => ({ titulo: s.title, texto: s.body })), checklist: rules },
     periodo: { desde: a.from, hasta: a.to, datos: a.mode },
@@ -1382,6 +1610,7 @@ function anDataForAI(a) {
       analisis: (t.analysis || '').slice(0, 300), emocional: (t.emotional || '').slice(0, 300), que_paso: (t.whatHappened || '').slice(0, 200), leccion: (t.lesson || '').slice(0, 200),
     })),
     bitacora: S.logbook.filter(l => (!a.from || l.date >= a.from) && (!a.to || l.date <= a.to)).map(l => ({ fecha: l.date, titulo: l.title, error: (l.mistake || '').slice(0, 400), mejora: (l.lesson || '').slice(0, 300) })),
+    checklist_diario: ckDays,
     conclusiones_previas: a.notes || '',
   };
 }
@@ -1522,7 +1751,8 @@ async function importJSON(file, how) {
     if (how === 'replace') { S = migrate(data.state); }
     else {
       const I = migrate(data.state);
-      for (const k of ['trades', 'tasks', 'logbook', 'analyses']) S[k] = mergeById(S[k], I[k]);
+      for (const k of ['trades', 'tasks', 'logbook', 'analyses', 'investments']) S[k] = mergeById(S[k], I[k]);
+      for (const [d, v] of Object.entries(I.checkDays || {})) if (!S.checkDays[d] || (v.updated || '') > (S.checkDays[d].updated || '')) S.checkDays[d] = v;
       if ((I.plan.updated || '') > (S.plan.updated || '')) S.plan = I.plan;
       S.settings.accounts = mergeById(S.settings.accounts, I.settings.accounts);
       S.planReads = { ...I.planReads, ...S.planReads };
@@ -1592,6 +1822,7 @@ const A = {
   toggleTrade: (el, e) => { if (e.target.closest('button')) return; el.closest('.trade').classList.toggle('open'); },
   delTrade: async el => { const t = S.trades.find(x => x.id === el.dataset.id); if (!t || !confirm('¿Eliminar este trade y sus archivos?')) return; await deleteMedia(t.media); S.trades = S.trades.filter(x => x !== t); await save(); render(); },
   checkAll: () => $$('#modalForm input[name=rules]').forEach(i => i.checked = true),
+  checkFromDay: () => { const d = $('#modalForm [name=date]')?.value || todayISO(), ck = (S.checkDays || {})[d]; if (!ck) { toast('No hay checklist marcado para ese día'); return; } $$('#modalForm input[name=rules]').forEach(i => i.checked = !!(ck.checked && ck.checked[i.value])); toast('Checklist del día copiado ✓'); },
   logFromTrade: el => { const t = S.trades.find(x => x.id === el.dataset.id); logForm(null, { date: t.date, title: (t.errors || [])[0] || '', emotion: t.emotion, cost: t.pnl < 0 ? Math.abs(t.pnl) : null, mistake: [t.whatHappened, t.emotional].filter(Boolean).join('\n'), lesson: t.lesson }); },
   clearRealFilters: () => { Object.assign(S.ui.real, { from: '', to: '', q: '', outcome: 'all' }); save(); render(); },
   openDay: el => { Object.assign(S.ui.real, { from: el.dataset.date, to: el.dataset.date, outcome: 'all', q: '' }); if (S.ui.dash.mode === 'backtest') { S.ui.tab = 'backtest'; S.ui.bt.month = el.dataset.date.slice(0, 7); } else S.ui.tab = 'real'; save(); render(); window.scrollTo(0, 0); },
@@ -1604,7 +1835,20 @@ const A = {
   secDel: el => { if (!confirm('¿Eliminar esta sección del plan?')) return; S.plan.sections = S.plan.sections.filter(s => s.id !== el.dataset.id); save(); render(); },
   secMove: el => { const a = S.plan.sections, i = a.findIndex(s => s.id === el.dataset.id), j = i + +el.dataset.dir; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); render(); },
   secCol: el => { const s = S.plan.sections.find(s => s.id === el.dataset.id); s.col = (s.col || 1) === 1 ? 2 : 1; save(); render(); },
-  ruleAdd: () => { S.plan.rules.push({ id: uid(), text: 'Nueva regla' }); save(); render(); },
+  ruleAdd: el => { S.plan.rules.push({ id: uid(), sec: el.dataset.sec || S.plan.ruleSections[0]?.id, text: 'Nuevo punto' }); save(); render(); },
+  ruleMove: el => { const a = S.plan.rules, i = a.findIndex(r => r.id === el.dataset.id), sec = a[i].sec, d = +el.dataset.dir; let j = i + d; while (j >= 0 && j < a.length && a[j].sec !== sec) j += d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); render(); },
+  ckEditToggle: () => { S.ui.ckEdit = !S.ui.ckEdit; if (!S.ui.ckEdit) { S.plan.updated = new Date().toISOString(); toast('Checklist guardado ✓'); } save(); render(); },
+  ckSecAdd: () => { const id = uid(); S.plan.ruleSections.push({ id, title: 'Nueva sección' }); S.plan.rules.push({ id: uid(), sec: id, text: 'Nuevo punto' }); save(); render(); },
+  ckSecDel: el => { if (!confirm('¿Eliminar esta sección y sus puntos?')) return; S.plan.ruleSections = S.plan.ruleSections.filter(x => x.id !== el.dataset.id); S.plan.rules = S.plan.rules.filter(r => r.sec !== el.dataset.id); save(); render(); },
+  ckSecMove: el => { const a = S.plan.ruleSections, i = a.findIndex(x => x.id === el.dataset.id), j = i + +el.dataset.dir; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); render(); },
+  ckBias: el => { const d = ckDay(S.ui.ckDate || todayISO()); d.bias = d.bias === el.dataset.v ? '' : el.dataset.v; d.updated = new Date().toISOString(); save(); render(); },
+  ckClear: () => { const k = S.ui.ckDate || todayISO(); if (!confirm('¿Desmarcar todo el checklist de este día?')) return; ckDay(k).checked = {}; S.checkDays[k].updated = new Date().toISOString(); save(); render(); },
+  newAcc: () => accountForm(null), editAcc: el => accountForm(el.dataset.id),
+  quickOp: el => quickOpForm(el.dataset.acc),
+  toggleFondeo: el => { S.ui.fondeoOpen = S.ui.fondeoOpen === el.dataset.id ? null : el.dataset.id; save(); render(); },
+  payoutAcc: el => invForm(null, { type: 'payout', accountId: el.dataset.acc }),
+  newInv: el => invForm(null, { type: el.dataset.type }), editInv: el => invForm(el.dataset.id),
+  delInv: async el => { const i = S.investments.find(x => x.id === el.dataset.id); if (!confirm('¿Eliminar este movimiento?')) return; await deleteMedia(i.media); S.investments = S.investments.filter(x => x !== i); await save(); closeModal(); render(); },
   ruleDel: el => { S.plan.rules = S.plan.rules.filter(r => r.id !== el.dataset.id); save(); render(); },
   verSave: () => { const note = prompt('Nota de esta versión (ej. "Cambié máximo de trades a 2"):', ''); if (note === null) return; const { versions, ...snap } = S.plan; S.plan.versions.push({ id: uid(), date: new Date().toISOString(), note, snapshot: structuredClone(snap) }); save(); render(); toast('Versión guardada ✓'); },
   verView: el => { const v = S.plan.versions.find(x => x.id === el.dataset.id); const p = v.snapshot; openModal(`Versión del ${fmtDate(v.date.slice(0, 10))}`, `<p class="muted">${esc(v.note || '')}</p><h3>${esc(p.title)} — ${esc(p.subtitle)}</h3>${p.sections.map(s => `<h4>${esc(s.title)}</h4>${md(s.body)}`).join('')}<h4>Checklist</h4><ol>${p.rules.map(r => `<li>${esc(r.text)}</li>`).join('')}</ol>`); },
@@ -1621,14 +1865,14 @@ const A = {
   copyAn: async el => { const a = S.analyses.find(x => x.id === el.dataset.id); const txt = anClipboardText(a); try { await navigator.clipboard.writeText(txt); toast('Copiado ✓ Pégalo en una conversación con Claude.', 4000); } catch (e) { download('analisis-para-claude.txt', txt, 'text/plain'); } },
   recTask: el => { const a = S.analyses.find(x => x.id === el.dataset.id); const rec = a.result.recs[+el.dataset.i]; taskForm(null, { title: rec.slice(0, 90), desc: `Del análisis "${a.name || ''}" (${fmtDate(a.from)} → ${fmtDate(a.to)}):\n${rec}`, priority: 'alta' }); },
   accAdd: () => { S.settings.accounts.push({ id: uid(), name: 'Nueva cuenta', initial: 0, type: 'Fondeo' }); save(); render(); },
-  accDel: el => { if (S.trades.some(t => t.accountId === el.dataset.id)) { toast('Esta cuenta tiene trades. Muévelos o bórralos primero.', 4000); return; } if (S.settings.accounts.length < 2) { toast('Debe quedar al menos una cuenta'); return; } S.settings.accounts = S.settings.accounts.filter(a => a.id !== el.dataset.id); save(); render(); },
+  accDel: el => { if (S.trades.some(t => t.accountId === el.dataset.id)) { toast('Esta cuenta tiene trades. Muévelos o bórralos primero.', 4000); return; } if (S.settings.accounts.length < 2) { toast('Debe quedar al menos una cuenta'); return; } if (!confirm('¿Eliminar esta cuenta?')) return; S.settings.accounts = S.settings.accounts.filter(a => a.id !== el.dataset.id); save(); closeModal(); render(); },
   chooseFolder, reconnectFolder, backupNow: async () => { await backupToFolder(); render(); toast(FS.status === 'ok' ? 'Respaldo hecho ✓' : 'No se pudo respaldar'); },
   restoreFolder: restoreFromFolder,
   backupPill: () => { if (FS.status === 'needs-permission') return reconnectFolder(); S.ui.tab = 'settings'; render(); window.scrollTo(0, 0); },
   exportJSON, exportCSV: el => exportCSV(el.dataset.mode),
   importJSON: el => { const i = $('#importFile'); i.dataset.how = el.dataset.how; i.click(); },
   loadDemo: () => { if (confirm('Se agregarán trades, tareas y una bitácora de EJEMPLO (inventados) para que veas cómo funciona. Puedes borrarlos después. ¿Continuar?')) loadDemo(); },
-  delDemo: async () => { if (!confirm('¿Borrar los datos de ejemplo?')) return; for (const k of ['trades', 'tasks', 'logbook']) S[k] = S[k].filter(x => !x.demo); await save(); render(); toast('Ejemplo borrado'); },
+  delDemo: async () => { if (!confirm('¿Borrar los datos de ejemplo?')) return; for (const k of ['trades', 'tasks', 'logbook', 'investments']) S[k] = S[k].filter(x => !x.demo); await save(); render(); toast('Ejemplo borrado'); },
   wipe: async () => { if (!confirm('¿Borrar TODOS tus datos de este dispositivo? (tu carpeta de respaldo no se toca)')) return; if (prompt('Escribe BORRAR para confirmar') !== 'BORRAR') return; await DB.clear('media'); const th = S.settings.theme; S = defaultState(); S.settings.theme = th; await save(); render(); },
 };
 document.addEventListener('click', e => {
@@ -1648,7 +1892,19 @@ const C = {
   planField: el => { S.plan[el.dataset.f] = el.value; S.plan.updated = new Date().toISOString(); save(); },
   secTitle: el => { S.plan.sections.find(s => s.id === el.dataset.id).title = el.value; S.plan.updated = new Date().toISOString(); save(); },
   secBody: el => { S.plan.sections.find(s => s.id === el.dataset.id).body = el.value; S.plan.updated = new Date().toISOString(); save(); },
-  ruleText: el => { S.plan.rules.find(r => r.id === el.dataset.id).text = el.value; save(); },
+  ruleText: el => { S.plan.rules.find(r => r.id === el.dataset.id).text = el.value; S.plan.updated = new Date().toISOString(); save(); },
+  ckSecTitle: el => { S.plan.ruleSections.find(x => x.id === el.dataset.id).title = el.value; save(); },
+  ckField: el => { const d = ckDay(S.ui.ckDate || todayISO()); d[el.dataset.f] = el.value; d.updated = new Date().toISOString(); save(); },
+  ckItem: el => {
+    const k = S.ui.ckDate || todayISO(), d = ckDay(k); d.checked = d.checked || {};
+    if (el.checked) d.checked[el.dataset.id] = true; else delete d.checked[el.dataset.id];
+    d.updated = new Date().toISOString(); save();
+    const p = ckProgress(k), t = $('#ckProgTxt'), b = $('#ckProg');
+    if (t) { t.textContent = `${p.done}/${p.tot} · ${Math.round(p.pct * 100)}%`; t.className = p.pct >= 0.99 ? 'pos' : ''; }
+    if (b) { b.className = 'prog' + (p.pct >= 0.99 ? '' : ' warn'); b.firstElementChild.style.width = p.pct * 100 + '%'; }
+    const c = $(`[data-ckcount="${el.dataset.sec}"]`); if (c) { const items = S.plan.rules.filter(r => r.sec === el.dataset.sec); c.textContent = `${items.filter(r => d.checked[r.id]).length}/${items.length}`; }
+    if (p.pct >= 0.99) toast('✅ Checklist completo. ¡Opera con disciplina!');
+  },
   taskDone: el => { const t = S.tasks.find(x => x.id === el.dataset.id); t.status = el.checked ? 'done' : 'todo'; t.updated = new Date().toISOString(); save(); render(); },
   anNotes: el => { const a = S.analyses.find(x => x.id === el.dataset.id); a.notes = el.value; a.updated = new Date().toISOString(); save(); toast('Conclusiones guardadas ✓'); },
   setS: el => { S.settings[el.dataset.k] = el.dataset.num ? (num(el.value) ?? 0) : el.value; save(); render(); },
@@ -1658,6 +1914,9 @@ const C = {
   tabVis: el => { if (el.checked) delete S.settings.hiddenTabs[el.dataset.k]; else S.settings.hiddenTabs[el.dataset.k] = true; save(); renderTabs(); },
   accField: el => { const a = S.settings.accounts.find(x => x.id === el.dataset.id); a[el.dataset.f] = el.dataset.f === 'initial' ? (num(el.value) ?? 0) : el.value; a.updated = new Date().toISOString(); save(); },
 };
+document.addEventListener('input', e => {
+  if (e.target.dataset.input === 'lotCalc') { const r = num($('#lotRisk')?.value), sl = num($('#lotSL')?.value), o = $('#lotOut'); if (o) o.textContent = r && sl ? (r / sl).toFixed(2) + ' lotes' : '—'; }
+});
 document.addEventListener('change', e => { const el = e.target.closest('[data-change]'); if (el && C[el.dataset.change]) C[el.dataset.change](el, e); });
 $('#importFile').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const how = e.target.dataset.how; if (how === 'replace' && !confirm('Esto reemplaza TODOS los datos actuales por los del archivo. ¿Continuar?')) { e.target.value = ''; return; } importJSON(f, how); e.target.value = ''; });
 
