@@ -272,7 +272,7 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-nume
 
 <script>
 'use strict';
-const APP_VERSION = '2.4';
+const APP_VERSION = '3.0';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -471,7 +471,7 @@ function defaultState() {
       checkTitle: 'MI CHECKLIST CRT', checkSub: '30 min antes de las 8:30 (hora de Texas)',
       versions: [],
     },
-    trades: [], tasks: [], logbook: [], analyses: [], planReads: {}, investments: [], checkDays: {}, v2: true,
+    trades: [], tasks: [], logbook: [], analyses: [], planReads: {}, investments: [], checkDays: {}, deleted: {}, v2: true,
     ui: {
       tab: 'dashboard',
       dash: { mode: 'real', account: 'all', period: '3m', from: '', to: '' },
@@ -507,6 +507,7 @@ async function save() {
   S.savedAt = new Date().toISOString();
   try { await DB.put('kv', S, 'state'); } catch (e) { console.error(e); toast('⚠ No se pudo guardar: ' + e.message, 5000); }
   scheduleBackup();
+  scheduleSync();
 }
 
 /* =========================================================
@@ -1290,6 +1291,24 @@ function vSettings() {
     .map(([k, l]) => `<label class="f">${l} <span class="small" style="font-weight:400">(una por línea)</span><textarea rows="5" data-change="setList" data-k="${k}">${esc(s[k].join('\n'))}</textarea></label>`).join('');
   const accs = s.accounts.map(a => `<div class="fgrid" style="margin-bottom:8px;align-items:end"><label class="f">Nombre<input type="text" value="${esc(a.name)}" data-change="accField" data-id="${a.id}" data-f="name"></label><label class="f">Balance inicial<input type="number" step="any" value="${a.initial}" data-change="accField" data-id="${a.id}" data-f="initial"></label><label class="f">Tipo${sel('t', ['Fondeo', 'Real', 'Demo', 'Evaluación'], a.type, `data-change="accField" data-id="${a.id}" data-f="type"`)}</label><div><button class="btn sm danger" data-action="accDel" data-id="${a.id}">Eliminar</button></div></div>`).join('');
   return `<h2 class="view-title">Ajustes y respaldo</h2><p class="view-sub">Personaliza tu journal, oculta lo que no uses y protege tus datos.</p>
+   ${card('s-sync', '☁️ Sincronización automática (tablet, celular y computadora)', SYNC.cfg ? `
+      <p class="small" style="margin-top:0">Conectado a <b>${esc(SYNC.cfg.owner)}/${esc(SYNC.cfg.repo)}</b>. Cada cambio se sube solo a la nube y los demás dispositivos lo reciben al abrir la app (y cada 2 minutos mientras está abierta).</p>
+      <div id="syncBox" class="small">${esc(syncStatusText())}</div>
+      <div class="row" style="margin-top:10px"><button class="btn primary" data-action="syncNowBtn">🔄 Sincronizar ahora</button><button class="btn danger" data-action="syncDisconnect">Desconectar este dispositivo</button></div>`
+    : `<p class="small" style="margin-top:0">Así lo que escribes en la tablet aparece en la computadora y en el celular, y al revés. Tus datos se guardan en un repositorio <b>privado</b> de tu GitHub (gratis, solo tú lo ves). Se hace una sola vez:</p>
+      <ol class="small" style="padding-left:20px;line-height:1.6">
+        <li><b>Crea el repositorio privado:</b> abre <a href="https://github.com/new" target="_blank" rel="noopener">github.com/new</a> → en <i>Repository name</i> escribe <b>journal-datos</b> → marca <b>Private</b> → <b>Create repository</b>.</li>
+        <li><b>Crea la clave:</b> abre <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> → <i>Token name</i>: <b>journal</b> → <i>Expiration</i>: <b>No expiration</b> (o la fecha más lejana) → <i>Repository access</i>: <b>Only select repositories</b> → elige <b>journal-datos</b> → en <i>Permissions</i> busca <b>Contents</b> y elige <b>Read and write</b> → <b>Generate token</b> → <b>copia</b> la clave (empieza con <code>github_pat_</code>).</li>
+        <li>Guarda esa clave en tus <b>Notas</b> del celular: la vas a pegar en cada dispositivo.</li>
+        <li>Pega los datos aquí abajo y toca <b>Conectar</b>. Empieza por el dispositivo que ya tiene tus datos (la tablet).</li>
+      </ol>
+      <div class="fgrid" style="align-items:end">
+        <label class="f">Tu usuario de GitHub<input type="text" id="syncOwner" value="${esc((location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : ''))}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+        <label class="f">Repositorio<input type="text" id="syncRepo" value="journal-datos" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+        <label class="f">Clave (token)<input type="password" id="syncToken" placeholder="github_pat_…" autocomplete="off"></label>
+        <div><button class="btn primary" data-action="syncConnect">☁️ Conectar</button></div>
+      </div>
+      <div id="syncBox" class="small ${SYNC.status === 'error' ? 'neg' : 'muted'}" style="margin-top:8px">${SYNC.status === 'error' ? esc('⚠ ' + SYNC.msg) : 'La clave se guarda solo en este dispositivo y no se incluye en los respaldos.'}</div>`)}
    ${card('s-ver', '🔄 Versión de la app', `<div class="row"><span>Tienes la versión <b>${APP_VERSION}</b>.</span><button class="btn primary" data-action="forceUpdate">🔄 Buscar actualización</button></div><p class="muted small" style="margin-bottom:0">Si te digo que hay una versión nueva y no la ves, toca este botón. Tus datos no se borran.</p>`)}
    ${card('s-backup', '💾 Respaldo y sincronización', backup)}
    <div class="grid g2">
@@ -1510,6 +1529,7 @@ function openModal(title, body, saveLabel, onSave, extraFoot = '') {
 function closeModal() {
   ME.pending.forEach(p => URL.revokeObjectURL(p.url)); ME.pending = []; ME.ids = []; ME.removed = [];
   $('#modal').classList.add('hidden'); $('#modalBody').innerHTML = ''; modalSave = null; document.body.style.overflow = '';
+  if (SYNC.pendingRender) { SYNC.pendingRender = false; setTimeout(render, 0); }
 }
 const fd = () => { const f = $('#modalForm'); return f ? new FormData(f) : new FormData(); };
 
@@ -1737,6 +1757,14 @@ function updateBackupPill() {
   const p = $('#backupPill'); if (!p || !S) return;
   const ago = iso => { if (!iso) return 'nunca'; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'ahora' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} d`; };
   p.className = 'pill';
+  if (SYNC.cfg) {
+    const t = SYNC.cfg.lastSync ? ago(SYNC.cfg.lastSync) : '…';
+    if (SYNC.status === 'error') { p.classList.add('bad'); p.textContent = '⚠ Sincronización: toca para ver'; }
+    else if (SYNC.status === 'offline') { p.classList.add('bad'); p.textContent = '📴 Sin internet · se sube al volver'; }
+    else if (SYNC.status === 'syncing') { p.classList.add('ok'); p.textContent = '☁️ Sincronizando…'; }
+    else { p.classList.add('ok'); p.textContent = '☁️ Sincronizado · ' + t; }
+    return;
+  }
   if (FS.status === 'ok') { p.classList.add('ok'); p.textContent = '✓ Respaldo en carpeta · ' + ago(lastBackup); }
   else if (FS.status === 'needs-permission') { p.classList.add('bad'); p.textContent = '⚠ Toca para reconectar carpeta de respaldo'; }
   else if (FS.status === 'error') { p.classList.add('bad'); p.textContent = '⚠ Error de respaldo — revisar'; }
@@ -1790,6 +1818,144 @@ function exportCSV(mode) {
 }
 
 /* =========================================================
+   Sincronización automática (repositorio PRIVADO de GitHub)
+   Cada dispositivo guarda una copia local y la combina con la nube.
+   ========================================================= */
+const SYNC = { cfg: null, busy: false, again: false, status: 'off', msg: '', timer: null, pendingRender: false, skipped: 0 };
+const b64enc = str => { const bytes = new TextEncoder().encode(str); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
+const b64dec = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const ghPath = p => p.split('/').map(encodeURIComponent).join('/');
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', svg: 'image/svg+xml', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/mp4', pdf: 'application/pdf' };
+const guessType = name => MIME[(name.split('.').pop() || '').toLowerCase()] || '';
+async function gh(path, { method = 'GET', body, raw = false } = {}) {
+  const c = SYNC.cfg;
+  try { return await fetch(`https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}${path ? '/' + path : ''}`, {
+    method, cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + c.token, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  }); } catch (e) { const err = new Error('No hay conexión con GitHub. Se intentará de nuevo.'); err.net = true; throw err; }
+}
+async function ghErr(r) {
+  let m = ''; try { m = (await r.json()).message || ''; } catch (e) { }
+  if (r.status === 401) return 'La clave de GitHub no es válida o ya venció. Crea una nueva y pégala otra vez.';
+  if (r.status === 403) return 'La clave no tiene permiso para guardar (Contents: Read and write). ' + m;
+  if (r.status === 404) return 'No encuentro el repositorio. Revisa el usuario, el nombre del repositorio y que la clave tenga acceso a él.';
+  return `GitHub respondió ${r.status}. ${m}`;
+}
+function syncable(st) { const c = structuredClone(st); delete c.ui; delete c.savedAt; if (c.settings) { c.settings = { ...c.settings }; delete c.settings.ai; delete c.settings.collapsed; } return c; }
+function tomb(ids) { S.deleted = S.deleted || {}; const now = new Date().toISOString(); [].concat(ids).forEach(id => { if (id) S.deleted[id] = now; }); }
+/* Combina los datos de la nube (R) dentro de los locales (L). En la primera conexión de un dispositivo, el plan y los ajustes de la nube mandan. */
+function mergeInto(L, R, first) {
+  const del = { ...(R.deleted || {}), ...(L.deleted || {}) }; L.deleted = del;
+  for (const k of ['trades', 'tasks', 'logbook', 'analyses', 'investments']) L[k] = mergeById(L[k] || [], R[k] || []).filter(x => !del[x.id]);
+  let accs;
+  const accR = (R.settings && R.settings.accounts) || [];
+  if (first && accR.length) { const used = new Set(L.trades.map(t => t.accountId)); accs = mergeById(accR, L.settings.accounts.filter(a => used.has(a.id))); }
+  else accs = mergeById(L.settings.accounts, accR);
+  accs = accs.filter(a => !del[a.id]);
+  L.checkDays = L.checkDays || {};
+  for (const [d, v] of Object.entries(R.checkDays || {})) if (!L.checkDays[d] || (v.updated || '') > (L.checkDays[d].updated || '')) L.checkDays[d] = v;
+  L.planReads = { ...(R.planReads || {}), ...(L.planReads || {}) };
+  if (R.plan && (first || (R.plan.updated || '') > (L.plan.updated || ''))) L.plan = R.plan;
+  if (R.settings && (first || (R.settingsUpdated || '') > (L.settingsUpdated || ''))) {
+    const keep = { ai: L.settings.ai, collapsed: L.settings.collapsed, theme: L.settings.theme };
+    L.settings = { ...L.settings, ...R.settings, ...keep }; L.settingsUpdated = R.settingsUpdated;
+  }
+  L.settings.accounts = accs.length ? accs : L.settings.accounts;
+  if (first) for (const k of ['lastExport']) if (R.settings && R.settings[k]) L.settings[k] = R.settings[k];
+}
+function mediaRefs() { const ids = new Set(); for (const k of ['trades', 'tasks', 'logbook', 'investments']) for (const x of S[k] || []) for (const id of x.media || []) ids.add(id); return ids; }
+async function syncMedia() {
+  const r = await gh('contents/media'); let remote = [];
+  if (r.ok) remote = await r.json(); else if (r.status !== 404) throw new Error(await ghErr(r));
+  const remoteIds = new Map((Array.isArray(remote) ? remote : []).map(f => [f.name.split('__')[0], f.name]));
+  const local = new Set(await DB.keys('media')); let skipped = 0;
+  for (const id of mediaRefs()) {
+    if (local.has(id) && !remoteIds.has(id)) {
+      const m = await DB.get('media', id); if (!m) continue;
+      if (m.blob.size > 40 * 1048576) { skipped++; continue; }
+      const res = await gh('contents/media/' + ghPath(mediaFileName(m)), { method: 'PUT', body: { message: 'Archivo ' + (m.name || id), content: (await blobToDataURL(m.blob)).split(',')[1] } });
+      if (!res.ok && res.status !== 422) throw new Error(await ghErr(res));
+    } else if (!local.has(id) && remoteIds.has(id)) {
+      const name = remoteIds.get(id); const res = await gh('contents/media/' + ghPath(name), { raw: true }); if (!res.ok) continue;
+      const blob = await res.blob(); const type = guessType(name) || blob.type || 'application/octet-stream';
+      await DB.put('media', { id, blob: new Blob([blob], { type }), name: name.split('__').slice(1).join('__'), type, size: blob.size, created: new Date().toISOString() });
+    }
+  }
+  SYNC.skipped = skipped;
+}
+function refreshAfterSync() {
+  if ($('#modal').classList.contains('hidden') && !document.activeElement?.matches('input,textarea,select')) render();
+  else SYNC.pendingRender = true;
+}
+function scheduleSync(ms = 4000) { if (!SYNC.cfg) return; clearTimeout(SYNC.timer); SYNC.timer = setTimeout(syncNow, ms); }
+async function syncNow() {
+  if (!SYNC.cfg || !SYNC.cfg.token) return;
+  if (SYNC.busy) { SYNC.again = true; return; }
+  if (navigator.onLine === false) { SYNC.status = 'offline'; updateBackupPill(); return; }
+  SYNC.busy = true; SYNC.status = 'syncing'; updateBackupPill();
+  try {
+    const first = !SYNC.cfg.lastSync;
+    let remoteRaw = null, sha;
+    const r = await gh('contents/data/journal.json');
+    if (r.status === 404) { const rr = await gh(''); if (!rr.ok) throw new Error(await ghErr(rr)); }
+    else if (!r.ok) throw new Error(await ghErr(r));
+    else {
+      const m = await r.json(); sha = m.sha;
+      const txt = m.content && m.encoding === 'base64' ? b64dec(m.content) : await (await gh('contents/data/journal.json', { raw: true })).text();
+      remoteRaw = JSON.parse(txt).state;
+    }
+    const before = JSON.stringify(syncable(S));
+    if (remoteRaw) mergeInto(S, migrate(structuredClone(remoteRaw)), first);
+    await syncMedia();
+    const outStr = JSON.stringify(syncable(S));
+    if (!remoteRaw || outStr !== JSON.stringify(syncable(remoteRaw))) {
+      const put = await gh('contents/data/journal.json', { method: 'PUT', body: { message: 'Sincronización ' + new Date().toISOString(), content: b64enc(JSON.stringify({ app: 'trading-journal', version: 1, updated: new Date().toISOString(), state: syncable(S) })), ...(sha ? { sha } : {}) } });
+      if (put.status === 409 || put.status === 422) SYNC.again = true;
+      else if (!put.ok) throw new Error(await ghErr(put));
+    }
+    if (outStr !== before) { S.savedAt = new Date().toISOString(); await DB.put('kv', S, 'state'); refreshAfterSync(); }
+    SYNC.cfg.lastSync = new Date().toISOString(); await DB.put('kv', SYNC.cfg, 'sync');
+    SYNC.status = 'ok'; SYNC.msg = '';
+  } catch (e) {
+    console.error(e); SYNC.status = 'error';
+    SYNC.msg = e.message; if (e.net) SYNC.status = 'offline';
+  } finally {
+    SYNC.busy = false; updateBackupPill(); updateSyncBox();
+    if (SYNC.again) { SYNC.again = false; setTimeout(syncNow, 1500); }
+  }
+}
+function syncStatusText() {
+  const c = SYNC.cfg; if (!c) return '';
+  const when = c.lastSync ? new Date(c.lastSync).toLocaleString('es-MX') : 'todavía no';
+  if (SYNC.status === 'syncing') return '☁️ Sincronizando…';
+  if (SYNC.status === 'error') return '⚠ ' + SYNC.msg;
+  if (SYNC.status === 'offline') return '📴 Sin internet: tus cambios se guardan aquí y se suben cuando vuelva la conexión.';
+  return `✓ Sincronizado. Última vez: ${when}` + (SYNC.skipped ? ` (${SYNC.skipped} video(s) de más de 40 MB se quedan solo en este dispositivo.)` : '');
+}
+function updateSyncBox() { const b = $('#syncBox'); if (b) { b.textContent = syncStatusText(); b.className = 'small ' + (SYNC.status === 'error' ? 'neg' : SYNC.status === 'ok' ? 'pos' : 'muted'); } }
+async function syncConnect() {
+  const owner = ($('#syncOwner')?.value || '').trim(), repo = ($('#syncRepo')?.value || '').trim(), token = ($('#syncToken')?.value || '').trim();
+  if (!owner || !repo || !token) { toast('Llena usuario, repositorio y clave'); return; }
+  SYNC.cfg = { owner, repo, token, lastSync: null }; SYNC.status = 'syncing'; updateSyncBox();
+  try {
+    const rr = await gh('');
+    if (!rr.ok) throw new Error(await ghErr(rr));
+    const j = await rr.json();
+    if (!j.private && !confirm('⚠ Ese repositorio es PÚBLICO: cualquier persona podría ver tus trades y fotos.\n\nLo recomendado es cancelar y hacerlo privado (Settings → Change visibility).\n\n¿Quieres continuar de todos modos?')) throw new Error('Cancelado: el repositorio es público.');
+    if (j.permissions && j.permissions.push === false) throw new Error('La clave puede leer pero no guardar. Dale permiso "Contents: Read and write".');
+  } catch (e) { SYNC.cfg = null; SYNC.status = 'error'; SYNC.msg = e.message; toast('⚠ ' + SYNC.msg, 6000); render(); return; }
+  await DB.put('kv', SYNC.cfg, 'sync');
+  toast('Conectado. Sincronizando…');
+  await syncNow(); render();
+  if (SYNC.status === 'ok') toast('☁️ Listo: tus datos están sincronizados', 4000);
+}
+async function syncDisconnect() {
+  if (!confirm('¿Desconectar la sincronización en este dispositivo? Tus datos se quedan aquí y en la nube; solo dejan de sincronizarse.')) return;
+  await DB.del('kv', 'sync'); SYNC.cfg = null; SYNC.status = 'off'; render();
+}
+
+/* =========================================================
    Datos de ejemplo
    ========================================================= */
 function loadDemo() {
@@ -1840,7 +2006,7 @@ const A = {
   editTrade: el => tradeForm(el.dataset.id),
   dupTrade: el => tradeForm(el.dataset.id, null, true),
   toggleTrade: (el, e) => { if (e.target.closest('button')) return; el.closest('.trade').classList.toggle('open'); },
-  delTrade: async el => { const t = S.trades.find(x => x.id === el.dataset.id); if (!t || !confirm('¿Eliminar este trade y sus archivos?')) return; await deleteMedia(t.media); S.trades = S.trades.filter(x => x !== t); await save(); closeModal(); render(); toast('Operación eliminada'); },
+  delTrade: async el => { const t = S.trades.find(x => x.id === el.dataset.id); if (!t || !confirm('¿Eliminar este trade y sus archivos?')) return; await deleteMedia(t.media); tomb(t.id); S.trades = S.trades.filter(x => x !== t); await save(); closeModal(); render(); toast('Operación eliminada'); },
   checkAll: () => $$('#modalForm input[name=rules]').forEach(i => i.checked = true),
   checkFromDay: () => { const d = $('#modalForm [name=date]')?.value || todayISO(), ck = (S.checkDays || {})[d]; if (!ck) { toast('No hay checklist marcado para ese día'); return; } $$('#modalForm input[name=rules]').forEach(i => i.checked = !!(ck.checked && ck.checked[i.value])); toast('Checklist del día copiado ✓'); },
   logFromTrade: el => { const t = S.trades.find(x => x.id === el.dataset.id); logForm(null, { date: t.date, title: (t.errors || [])[0] || '', emotion: t.emotion, cost: t.pnl < 0 ? Math.abs(t.pnl) : null, mistake: [t.whatHappened, t.emotional].filter(Boolean).join('\n'), lesson: t.lesson }); },
@@ -1875,29 +2041,31 @@ const A = {
   toggleFondeo: el => { S.ui.fondeoOpen = S.ui.fondeoOpen === el.dataset.id ? null : el.dataset.id; save(); render(); },
   payoutAcc: el => invForm(null, { type: 'payout', accountId: el.dataset.acc }),
   newInv: el => invForm(null, { type: el.dataset.type }), editInv: el => invForm(el.dataset.id),
-  delInv: async el => { const i = S.investments.find(x => x.id === el.dataset.id); if (!confirm('¿Eliminar este movimiento?')) return; await deleteMedia(i.media); S.investments = S.investments.filter(x => x !== i); await save(); closeModal(); render(); },
+  delInv: async el => { const i = S.investments.find(x => x.id === el.dataset.id); if (!confirm('¿Eliminar este movimiento?')) return; await deleteMedia(i.media); tomb(i.id); S.investments = S.investments.filter(x => x !== i); await save(); closeModal(); render(); },
   ruleDel: el => { S.plan.rules = S.plan.rules.filter(r => r.id !== el.dataset.id); save(); render(); },
   verSave: () => { const note = prompt('Nota de esta versión (ej. "Cambié máximo de trades a 2"):', ''); if (note === null) return; const { versions, ...snap } = S.plan; S.plan.versions.push({ id: uid(), date: new Date().toISOString(), note, snapshot: structuredClone(snap) }); save(); render(); toast('Versión guardada ✓'); },
   verView: el => { const v = S.plan.versions.find(x => x.id === el.dataset.id); const p = v.snapshot; openModal(`Versión del ${fmtDate(v.date.slice(0, 10))}`, `<p class="muted">${esc(v.note || '')}</p><h3>${esc(p.title)} — ${esc(p.subtitle)}</h3>${p.sections.map(s => `<h4>${esc(s.title)}</h4>${md(s.body)}`).join('')}<h4>Checklist</h4><ol>${p.rules.map(r => `<li>${esc(r.text)}</li>`).join('')}</ol>`); },
   verRestore: el => { if (!confirm('¿Restaurar esta versión? Tu plan actual se guardará antes como versión.')) return; const v = S.plan.versions.find(x => x.id === el.dataset.id); const { versions, ...cur } = S.plan; versions.push({ id: uid(), date: new Date().toISOString(), note: 'Antes de restaurar', snapshot: structuredClone(cur) }); S.plan = { ...structuredClone(v.snapshot), versions, updated: new Date().toISOString() }; save(); render(); },
   printPlan: () => { S.ui.planEdit = false; render(); setTimeout(() => window.print(), 100); },
   newTask: () => taskForm(null), editTask: el => taskForm(el.dataset.id),
-  delTask: async el => { const t = S.tasks.find(x => x.id === el.dataset.id); if (!confirm('¿Eliminar esta tarea?')) return; await deleteMedia(t.media); S.tasks = S.tasks.filter(x => x !== t); await save(); closeModal(); render(); },
+  delTask: async el => { const t = S.tasks.find(x => x.id === el.dataset.id); if (!confirm('¿Eliminar esta tarea?')) return; await deleteMedia(t.media); tomb(t.id); S.tasks = S.tasks.filter(x => x !== t); await save(); closeModal(); render(); },
   newLog: () => logForm(null), editLog: el => logForm(el.dataset.id),
-  delLog: async el => { const l = S.logbook.find(x => x.id === el.dataset.id); if (!confirm('¿Eliminar esta entrada?')) return; await deleteMedia(l.media); S.logbook = S.logbook.filter(x => x !== l); await save(); render(); },
+  delLog: async el => { const l = S.logbook.find(x => x.id === el.dataset.id); if (!confirm('¿Eliminar esta entrada?')) return; await deleteMedia(l.media); tomb(l.id); S.logbook = S.logbook.filter(x => x !== l); await save(); render(); },
   taskFromLog: el => { const l = S.logbook.find(x => x.id === el.dataset.id); taskForm(null, { title: 'Mejora: ' + (l.title || l.lesson || '').slice(0, 80), desc: l.lesson || '' }); },
   openAn: (el, e) => { if (e.target.closest('[data-action="delAn"]')) return; S.ui.aiOpen = el.dataset.id; save(); render(); if (innerWidth < 900) $('.an-main')?.scrollIntoView({ behavior: 'smooth' }); },
-  delAn: (el, e) => { e.stopPropagation(); if (!confirm('¿Eliminar este análisis guardado?')) return; S.analyses = S.analyses.filter(a => a.id !== el.dataset.id); save(); render(); },
+  delAn: (el, e) => { e.stopPropagation(); if (!confirm('¿Eliminar este análisis guardado?')) return; tomb(el.dataset.id); S.analyses = S.analyses.filter(a => a.id !== el.dataset.id); save(); render(); },
   reAn: el => { const a = S.analyses.find(x => x.id === el.dataset.id); a.result = analyze(a); a.updated = new Date().toISOString(); save(); render(); toast('Análisis actualizado ✓'); },
   copyAn: async el => { const a = S.analyses.find(x => x.id === el.dataset.id); const txt = anClipboardText(a); try { await navigator.clipboard.writeText(txt); toast('Copiado ✓ Pégalo en una conversación con Claude.', 4000); } catch (e) { download('analisis-para-claude.txt', txt, 'text/plain'); } },
   recTask: el => { const a = S.analyses.find(x => x.id === el.dataset.id); const rec = a.result.recs[+el.dataset.i]; taskForm(null, { title: rec.slice(0, 90), desc: `Del análisis "${a.name || ''}" (${fmtDate(a.from)} → ${fmtDate(a.to)}):\n${rec}`, priority: 'alta' }); },
   accAdd: () => { S.settings.accounts.push({ id: uid(), name: 'Nueva cuenta', initial: 0, type: 'Fondeo' }); save(); render(); },
-  accDel: el => { if (S.trades.some(t => t.accountId === el.dataset.id)) { toast('Esta cuenta tiene trades. Muévelos o bórralos primero.', 4000); return; } if (S.settings.accounts.length < 2) { toast('Debe quedar al menos una cuenta'); return; } if (!confirm('¿Eliminar esta cuenta?')) return; S.settings.accounts = S.settings.accounts.filter(a => a.id !== el.dataset.id); save(); closeModal(); render(); },
+  accDel: el => { if (S.trades.some(t => t.accountId === el.dataset.id)) { toast('Esta cuenta tiene trades. Muévelos o bórralos primero.', 4000); return; } if (S.settings.accounts.length < 2) { toast('Debe quedar al menos una cuenta'); return; } if (!confirm('¿Eliminar esta cuenta?')) return; tomb(el.dataset.id); S.settings.accounts = S.settings.accounts.filter(a => a.id !== el.dataset.id); save(); closeModal(); render(); },
   chooseFolder, reconnectFolder, backupNow: async () => { await backupToFolder(); render(); toast(FS.status === 'ok' ? 'Respaldo hecho ✓' : 'No se pudo respaldar'); },
   restoreFolder: restoreFromFolder,
   backupPill: () => { if (FS.status === 'needs-permission') return reconnectFolder(); S.ui.tab = 'settings'; render(); window.scrollTo(0, 0); },
   exportJSON, exportCSV: el => exportCSV(el.dataset.mode),
   importJSON: el => { const i = $('#importFile'); i.dataset.how = el.dataset.how; i.click(); },
+  syncConnect, syncDisconnect,
+  syncNowBtn: async () => { await syncNow(); render(); toast(SYNC.status === 'ok' ? '☁️ Sincronizado ✓' : '⚠ ' + SYNC.msg, 5000); },
   forceUpdate: async () => {
     toast('Buscando actualización…');
     try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (e) { }
@@ -1905,7 +2073,7 @@ const A = {
     location.replace(location.pathname + '?v=' + Date.now());
   },
   loadDemo: () => { if (confirm('Se agregarán trades, tareas y una bitácora de EJEMPLO (inventados) para que veas cómo funciona. Puedes borrarlos después. ¿Continuar?')) loadDemo(); },
-  delDemo: async () => { if (!confirm('¿Borrar los datos de ejemplo?')) return; for (const k of ['trades', 'tasks', 'logbook', 'investments']) S[k] = S[k].filter(x => !x.demo); await save(); render(); toast('Ejemplo borrado'); },
+  delDemo: async () => { if (!confirm('¿Borrar los datos de ejemplo?')) return; for (const k of ['trades', 'tasks', 'logbook', 'investments']) { tomb(S[k].filter(x => x.demo).map(x => x.id)); S[k] = S[k].filter(x => !x.demo); } await save(); render(); toast('Ejemplo borrado'); },
   wipe: async () => { if (!confirm('¿Borrar TODOS tus datos de este dispositivo? (tu carpeta de respaldo no se toca)')) return; if (prompt('Escribe BORRAR para confirmar') !== 'BORRAR') return; await DB.clear('media'); const th = S.settings.theme; S = defaultState(); S.settings.theme = th; await save(); render(); },
 };
 document.addEventListener('click', e => {
@@ -1940,12 +2108,12 @@ const C = {
   },
   taskDone: el => { const t = S.tasks.find(x => x.id === el.dataset.id); t.status = el.checked ? 'done' : 'todo'; t.updated = new Date().toISOString(); save(); render(); },
   anNotes: el => { const a = S.analyses.find(x => x.id === el.dataset.id); a.notes = el.value; a.updated = new Date().toISOString(); save(); toast('Conclusiones guardadas ✓'); },
-  setS: el => { S.settings[el.dataset.k] = el.dataset.num ? (num(el.value) ?? 0) : el.value; save(); render(); },
+  setS: el => { S.settingsUpdated = new Date().toISOString(); S.settings[el.dataset.k] = el.dataset.num ? (num(el.value) ?? 0) : el.value; save(); render(); },
   setAI: el => { S.settings.ai[el.dataset.k] = el.value.trim(); save(); toast('Guardado ✓'); },
-  setList: el => { S.settings[el.dataset.k] = el.value.split('\n').map(x => x.trim()).filter(Boolean); save(); },
-  setRisks: el => { const r = el.value.split(/[,;\s]+/).map(num).filter(x => x != null && x > 0); if (r.length) { S.settings.btRisks = r; save(); } },
-  tabVis: el => { if (el.checked) delete S.settings.hiddenTabs[el.dataset.k]; else S.settings.hiddenTabs[el.dataset.k] = true; save(); renderTabs(); },
-  accField: el => { const a = S.settings.accounts.find(x => x.id === el.dataset.id); a[el.dataset.f] = el.dataset.f === 'initial' ? (num(el.value) ?? 0) : el.value; a.updated = new Date().toISOString(); save(); },
+  setList: el => { S.settingsUpdated = new Date().toISOString(); S.settings[el.dataset.k] = el.value.split('\n').map(x => x.trim()).filter(Boolean); save(); },
+  setRisks: el => { S.settingsUpdated = new Date().toISOString(); const r = el.value.split(/[,;\s]+/).map(num).filter(x => x != null && x > 0); if (r.length) { S.settings.btRisks = r; save(); } },
+  tabVis: el => { S.settingsUpdated = new Date().toISOString(); if (el.checked) delete S.settings.hiddenTabs[el.dataset.k]; else S.settings.hiddenTabs[el.dataset.k] = true; save(); renderTabs(); },
+  accField: el => { const a = S.settings.accounts.find(x => x.id === el.dataset.id); S.settingsUpdated = new Date().toISOString();  a[el.dataset.f] = el.dataset.f === 'initial' ? (num(el.value) ?? 0) : el.value; a.updated = new Date().toISOString(); save(); },
 };
 document.addEventListener('input', e => {
   if (e.target.dataset.input === 'lotCalc') { const r = num($('#lotRisk')?.value), sl = num($('#lotSL')?.value), o = $('#lotOut'); if (o) o.textContent = r && sl ? (r / sl).toFixed(2) + ' lotes' : '—'; }
@@ -1985,9 +2153,14 @@ document.addEventListener('submit', async e => {
     Object.assign(S.ui.real, { from: '', to: '', q: '', outcome: 'all' }); // al abrir la app, el Journal muestra todo
     if (!S.savedAt) await save();
     await initFolder();
+    SYNC.cfg = (await DB.get('kv', 'sync')) || null;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
     render();
     if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { const el = $('#storageInfo'); if (el) el.textContent = `Espacio usado: ${(e.usage / 1048576).toFixed(1)} MB.`; }).catch(() => { });
+    if (SYNC.cfg) syncNow();
+    setInterval(() => { if (SYNC.cfg && document.visibilityState === 'visible') syncNow(); }, 120000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && SYNC.cfg) syncNow(); });
+    window.addEventListener('online', () => { if (SYNC.cfg) syncNow(); });
     setInterval(() => { if (S.ui.tab === 'dashboard' && $('#modal').classList.contains('hidden') && !document.activeElement?.matches('input,select,textarea')) render(); else updateBackupPill(); }, 60000);
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
   } catch (e) {
