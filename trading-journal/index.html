@@ -277,7 +277,7 @@ textarea.dictating{outline:2px solid var(--neg)}
 
 <script>
 'use strict';
-const APP_VERSION = '3.3';
+const APP_VERSION = '3.4';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -1313,7 +1313,7 @@ function vSettings() {
       <div class="fgrid" style="align-items:end">
         <label class="f">Tu usuario de GitHub<input type="text" id="syncOwner" value="${esc((location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : ''))}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
         <label class="f">Repositorio<input type="text" id="syncRepo" value="journal-datos" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-        <label class="f">Clave (token)<input type="password" id="syncToken" placeholder="github_pat_…" autocomplete="off"></label>
+        <label class="f">Clave (token)<input type="password" id="syncToken" placeholder="github_pat_…" autocomplete="off" onkeydown="if(event.key==='Enter')syncConnect()"></label>
         <div><button class="btn primary" data-action="syncConnect">☁️ Conectar</button></div>
       </div>
       <div id="syncBox" class="small ${SYNC.status === 'error' ? 'neg' : 'muted'}" style="margin-top:8px">${SYNC.status === 'error' ? esc('⚠ ' + SYNC.msg) : 'La clave se guarda solo en este dispositivo y no se incluye en los respaldos.'}</div>`)}
@@ -2021,6 +2021,8 @@ function updateSyncBox() { const b = $('#syncBox'); if (b) { b.textContent = syn
 async function syncConnect() {
   const owner = ($('#syncOwner')?.value || '').trim(), repo = ($('#syncRepo')?.value || '').trim(), token = ($('#syncToken')?.value || '').trim();
   if (!owner || !repo || !token) { toast('Llena usuario, repositorio y clave'); return; }
+  if (!/^(github_pat_|ghp_)/.test(token)) { toast('La clave debe empezar con github_pat_ — revisa que la pegaste completa', 6000); return; }
+  const btn = $('[data-action="syncConnect"]'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Conectando…'; }
   SYNC.cfg = { owner, repo, token, lastSync: null }; SYNC.status = 'syncing'; updateSyncBox();
   try {
     const rr = await gh('');
