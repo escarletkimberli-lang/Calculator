@@ -277,7 +277,7 @@ textarea.dictating{outline:2px solid var(--neg)}
 
 <script>
 'use strict';
-const APP_VERSION = '3.1';
+const APP_VERSION = '3.2';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -1106,19 +1106,19 @@ function tradeRow(t, bal) {
     <div class="trade-detail">
       <div class="dl">
         ${t.mode === 'real' ? `<div><span>Cuenta</span>${esc(accountName(t.accountId))}</div>` : ''}
-        <div><span>Entrada → Salida</span>${esc(t.entry ?? '—')} → ${esc(t.exit ?? '—')}</div>
+        ${t.entry != null ? `<div><span>Precio entrada${t.exit != null ? ' → salida' : ''}</span>${esc(t.entry)}${t.exit != null ? ' → ' + esc(t.exit) : ''}</div>` : ''}
         <div><span>Horario</span>${esc(t.time || '—')} → ${esc(t.exitTime || '—')}</div>
-        <div><span>SL / TP (pts)</span>${esc(t.slPoints ?? '—')} / ${esc(t.tpPoints ?? '—')}</div>
-        <div><span>Puntos</span>${esc(t.points ?? '—')}</div>
-        <div><span>Zona</span>${esc((t.zones || []).join(', ') || '—')}</div>
+        ${t.slPoints != null || t.tpPoints != null ? `<div><span>SL / TP (pts)</span>${esc(t.slPoints ?? '—')} / ${esc(t.tpPoints ?? '—')}</div>` : ''}
+        ${t.points != null ? `<div><span>Puntos</span>${esc(t.points)}</div>` : ''}
+        ${(t.zones || []).length ? `<div><span>Zona</span>${esc(t.zones.join(', '))}</div>` : ''}
         <div><span>Emoción (antes → después)</span>${esc(t.emotion || '—')}${t.emotionLevel ? ' (' + t.emotionLevel + '/5)' : ''} → ${esc(t.emotionAfter || '—')}</div>
         <div><span>Cumplimiento del plan</span>${fmtPct(c, 0)}</div>
         ${b ? `<div><span>Balance</span>${money(b.before, false)} → ${money(b.after, false)}</div>` : ''}
       </div>
       ${(t.errors || []).length ? `<div class="chips" style="margin-bottom:10px">${t.errors.map(e => `<span class="tag L">${esc(e)}</span>`).join('')}</div>` : ''}
-      ${t.analysis ? `<div class="muted small">ANÁLISIS</div><div class="textblock">${esc(t.analysis)}</div>` : ''}
+      ${t.analysis ? `<div class="muted small">LO QUE VI PARA ENTRAR</div><div class="textblock">${esc(t.analysis)}</div>` : ''}
       ${t.emotional ? `<div class="muted small">EMOCIONAL</div><div class="textblock">${esc(t.emotional)}</div>` : ''}
-      ${t.whatHappened ? `<div class="muted small">¿QUÉ PASÓ?</div><div class="textblock">${esc(t.whatHappened)}</div>` : ''}
+      ${t.whatHappened ? `<div class="muted small">CÓMO QUEDÓ LA OPERACIÓN</div><div class="textblock">${esc(t.whatHappened)}</div>` : ''}
       ${t.lesson ? `<div class="muted small">LECCIÓN / MEJORA</div><div class="textblock">${esc(t.lesson)}</div>` : ''}
       ${mediaGrid(t.media)}
       <div class="row" style="margin-top:10px"><button class="btn sm" data-action="editTrade" data-id="${t.id}">✏️ Editar</button><button class="btn sm" data-action="dupTrade" data-id="${t.id}">⧉ Duplicar</button><button class="btn sm" data-action="logFromTrade" data-id="${t.id}">🧠 A bitácora</button><button class="btn sm danger" data-action="delTrade" data-id="${t.id}">🗑 Eliminar</button></div>
@@ -1559,13 +1559,10 @@ function tradeForm(id, mode, copy) {
      <label class="f">Hora salida<input type="time" name="exitTime" value="${t.exitTime || ''}"></label>
      <label class="f">Instrumento<input type="text" name="instrument" value="${esc(t.instrument || '')}"></label>
      <label class="f">Dirección${sel('direction', [['long', 'Compra (largo)'], ['short', 'Venta (corto)']], t.direction)}</label>
-     ${n('lots', 'Lotes')}${n('entry', 'Precio entrada')}${n('exit', 'Precio salida')}
-     ${n('slPoints', 'SL (puntos)')}${n('tpPoints', 'TP (puntos)')}${n('points', 'Puntos ganados/perdidos', 'auto')}
-     ${n('pnl', 'Resultado $', mode === 'backtest' ? 'opcional' : 'ej. 708 o -31.2')}${n('r', 'Resultado en R', 'auto')}
+     ${n('lots', 'Lotes')}${n('entry', 'Precio entrada')}
+     ${mode === 'backtest' ? n('r', 'Resultado en R', 'ej. 2 o -1') : n('pnl', 'Resultado $', 'ej. 150 o -100')}
      <label class="f">Setup / confirmación${sel('setup', ['', ...s.setups], t.setup)}</label>
    </div>
-   <div style="margin-top:12px"><div class="muted small" style="margin-bottom:6px;font-weight:600">Zona / temporalidad</div><div class="chips">${s.zones.map(z => `<label class="chip"><input type="checkbox" name="zones" value="${esc(z)}" ${(t.zones || []).includes(z) ? 'checked' : ''}>${esc(z)}</label>`).join('')}</div></div>
-   <div class="muted small" style="margin-top:8px">Si dejas vacío "Puntos" o "R", se calculan con entrada/salida y SL.</div>
    </div></details>
    <details class="sec" open><summary>✅ ${esc(S.plan.checkTitle || 'Checklist')}</summary><div class="sec-body">${S.plan.ruleSections.map(sc => `<div class="muted small" style="font-weight:700;margin:8px 0 4px">${esc(sc.title)}</div><div class="checklist">${S.plan.rules.filter(r => r.sec === sc.id).map(r => `<label><input type="checkbox" name="rules" value="${r.id}" ${t.rules && t.rules[r.id] ? 'checked' : ''}>${esc(r.text)}</label>`).join('')}</div>`).join('')}
      <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-action="checkAll">Marcar todo</button><button type="button" class="btn sm" data-action="checkFromDay">Copiar del checklist del día</button><span class="muted small">Marca solo lo que realmente cumpliste.</span></div></div></details>
@@ -1576,20 +1573,20 @@ function tradeForm(id, mode, copy) {
      <label class="f" style="margin-top:12px">Emocional — ¿cómo te sentiste durante el trade?<textarea name="emotional" placeholder="Ej. El precio estuvo un rato ahí, luego cayó y sentí miedo, moví el stop…">${esc(t.emotional || '')}</textarea></label></div></details>
    <details class="sec" open><summary>⚠️ Errores cometidos</summary><div class="sec-body"><div class="chips">${s.errorTags.map(e => `<label class="chip err"><input type="checkbox" name="errors" value="${esc(e)}" ${(t.errors || []).includes(e) ? 'checked' : ''}>${esc(e)}</label>`).join('')}</div></div></details>
    <details class="sec" open><summary>📝 Descriptivo</summary><div class="sec-body">
-     <label class="f">Análisis — ¿por qué entraste?<textarea name="analysis" placeholder="Ej. Entramos en posiciones cortas especulando una caída por toma de liquidez en zona H4…">${esc(t.analysis || '')}</textarea></label>
-     <label class="f" style="margin-top:10px">¿Qué pasó? (vista H1 / resultado)<textarea name="whatHappened" placeholder="Ej. Buscábamos una reversión después de la toma de liquidez…">${esc(t.whatHappened || '')}</textarea></label>
+     <label class="f">🎙 Lo que vi para entrar<textarea name="analysis" placeholder="Toca Dictar y cuenta qué viste: liquidez, POI, CRT, confirmación…">${esc(t.analysis || '')}</textarea></label>
+     <label class="f" style="margin-top:10px">🎙 Cómo quedó la operación<textarea name="whatHappened" placeholder="Toca Dictar al cerrar y cuenta cómo terminó: TP, SL, BE, parciales…">${esc(t.whatHappened || '')}</textarea></label>
      <label class="f" style="margin-top:10px">Lección / qué mejorar<textarea name="lesson" placeholder="Ej. Debí quedarme sin operar con el parcial ganado…">${esc(t.lesson || '')}</textarea></label></div></details>
    <details class="sec" open><summary>📷 Capturas y videos</summary><div class="sec-body">${mediaEditor(t.media)}</div></details>
   </form>`;
   openModal(id && !copy ? 'Editar trade' : (mode === 'backtest' ? 'Nuevo trade de backtesting' : 'Nuevo trade'), body, 'Guardar trade', async () => {
     const f = fd();
-    const g = k => f.get(k), gn = k => num(f.get(k));
+    const g = k => f.has(k) ? f.get(k) : (src && !copy ? src[k] ?? '' : ''), gn = k => f.has(k) ? num(f.get(k)) : (src && !copy ? src[k] ?? null : null);
     if (!g('date')) { toast('Falta la fecha'); return false; }
     const o = {
       ...(copy ? {} : (src || {})), id: (!copy && src) ? src.id : uid(), mode, accountId: mode === 'real' ? g('accountId') : null,
       date: g('date'), time: g('time'), exitTime: g('exitTime'), instrument: g('instrument'), direction: g('direction'),
       lots: gn('lots'), entry: gn('entry'), exit: gn('exit'), slPoints: gn('slPoints'), tpPoints: gn('tpPoints'), points: gn('points'), pnl: gn('pnl'), r: gn('r'),
-      setup: g('setup'), zones: f.getAll('zones'), emotion: g('emotion'), emotionLevel: gn('emotionLevel'), emotionAfter: g('emotionAfter'),
+      setup: g('setup'), zones: f.has('zones') ? f.getAll('zones') : (t.zones || []), emotion: g('emotion'), emotionLevel: gn('emotionLevel'), emotionAfter: g('emotionAfter'),
       errors: f.getAll('errors'), analysis: g('analysis'), emotional: g('emotional'), whatHappened: g('whatHappened'), lesson: g('lesson'),
     };
     o.rules = {}; f.getAll('rules').forEach(r => o.rules[r] = true); o.rulesReviewed = true;
