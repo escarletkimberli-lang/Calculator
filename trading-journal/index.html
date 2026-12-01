@@ -213,6 +213,11 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-nume
 .task .t{font-weight:700;cursor:pointer}
 .task.done .t{text-decoration:line-through;color:var(--muted)}
 
+/* voz */
+.mic-btn{align-self:flex-start;margin-top:6px}
+.mic-btn.rec,.btn.rec{background:var(--neg);border-color:var(--neg);color:#fff;animation:pulse 1.2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.65}}
+textarea.dictating{outline:2px solid var(--neg)}
 /* progreso / cuentas */
 .prog{height:10px;background:var(--panel2);border-radius:6px;overflow:hidden;border:1px solid var(--line);margin:4px 0 2px}
 .prog>div{height:100%;background:var(--pos);transition:width .2s}
@@ -272,7 +277,7 @@ table.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-nume
 
 <script>
 'use strict';
-const APP_VERSION = '3.0';
+const APP_VERSION = '3.1';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -538,9 +543,9 @@ async function hydrateMedia(root = document) {
     const ids = g.dataset.media.split(',').filter(Boolean);
     for (const id of ids) {
       const m = await mediaInfo(id); if (!m) continue;
-      const isV = m.type.startsWith('video');
+      const isV = m.type.startsWith('video') && !/nota-de-voz/.test(m.name || ''), isA = m.type.startsWith('audio') || /nota-de-voz/.test(m.name || '');
       const el = document.createElement('div'); el.className = 'thumb'; el.dataset.action = 'openMedia'; el.dataset.id = id; el.title = m.name;
-      el.innerHTML = isV ? `<video src="${m.url}" preload="metadata" muted playsinline></video><div class="play">▶</div>` : (m.type.startsWith('image') ? `<img src="${m.url}" alt="${esc(m.name)}" loading="lazy">` : `<div class="play" style="font-size:13px;color:var(--text)">📄 ${esc(m.name)}</div>`);
+      el.innerHTML = isA ? `<div class="play" style="font-size:13px;color:var(--text);flex-direction:column">🎤<span style="font-size:11px">Nota de voz</span></div>` : isV ? `<video src="${m.url}" preload="metadata" muted playsinline></video><div class="play">▶</div>` : (m.type.startsWith('image') ? `<img src="${m.url}" alt="${esc(m.name)}" loading="lazy">` : `<div class="play" style="font-size:13px;color:var(--text)">📄 ${esc(m.name)}</div>`);
       g.appendChild(el);
     }
   }
@@ -548,7 +553,8 @@ async function hydrateMedia(root = document) {
 async function openMedia(id) {
   const m = await mediaInfo(id); if (!m) return;
   const c = $('#lbContent');
-  if (m.type.startsWith('video')) c.innerHTML = `<video src="${m.url}" controls autoplay playsinline></video>`;
+  if (m.type.startsWith('audio') || /nota-de-voz/.test(m.name || '')) c.innerHTML = `<div style="background:var(--panel);padding:24px;border-radius:14px;text-align:center"><div style="font-size:40px">🎤</div><p>${esc(m.name)}</p><audio src="${m.url}" controls autoplay style="width:min(420px,80vw)"></audio></div>`;
+  else if (m.type.startsWith('video')) c.innerHTML = `<video src="${m.url}" controls autoplay playsinline></video>`;
   else if (m.type.startsWith('image')) c.innerHTML = `<img src="${m.url}" alt="">`;
   else { download(m.name, (await DB.get('media', id)).blob); return; }
   $('#lightbox').classList.remove('hidden');
@@ -559,7 +565,8 @@ const ME = { ids: [], pending: [] };
 function mediaEditor(ids) {
   ME.ids = [...(ids || [])]; ME.pending = [];
   return `<div class="drop" id="dropZone">
-      <label class="btn sm">📷 Fotos / videos<input type="file" id="mediaInput" accept="image/*,video/*,application/pdf" multiple class="hidden"></label>
+      <label class="btn sm">📷 Fotos / videos<input type="file" id="mediaInput" accept="image/*,video/*,audio/*,application/pdf" multiple class="hidden"></label>
+      ${window.MediaRecorder && navigator.mediaDevices ? '<button type="button" class="btn sm" data-action="recAudio">🎙 Grabar nota de voz</button>' : ''}
       <span class="muted small">También puedes arrastrar archivos aquí o pegar una captura (Ctrl+V).</span>
     </div><div class="media-grid" id="meGrid" style="margin-top:8px"></div>`;
 }
@@ -573,6 +580,7 @@ async function renderME() {
 }
 function thumbHTML(url, type, rm) {
   const v = (type || '').startsWith('video');
+  if ((type || '').startsWith('audio')) return `<div class="thumb"><audio src="${url}" controls style="position:absolute;bottom:2px;left:2px;width:112px;height:30px"></audio><div class="play" style="font-size:22px;color:var(--text);align-items:start;padding-top:6px">🎤</div><button type="button" class="x" ${rm} aria-label="Quitar">✕</button></div>`;
   return `<div class="thumb">${v ? `<video src="${url}" preload="metadata" muted playsinline></video><div class="play">▶</div>` : (type || '').startsWith('image') ? `<img src="${url}" alt="">` : `<div class="play" style="font-size:12px;color:var(--text)">📄</div>`}<button type="button" class="x" ${rm} aria-label="Quitar">✕</button></div>`;
 }
 function addPending(files) { for (const f of files) ME.pending.push({ file: f, url: URL.createObjectURL(f) }); renderME(); }
@@ -940,7 +948,7 @@ function render() {
   $('#view').innerHTML = v();
   $('#fab').classList.toggle('hidden', !['dashboard', 'real', 'backtest'].includes(S.ui.tab));
   $('#fab').textContent = S.ui.tab === 'backtest' ? '＋ Backtest' : '＋ Trade';
-  hydrateMedia($('#view'));
+  hydrateMedia($('#view')); addMics($('#view'));
 }
 
 /* ---------- Resumen ---------- */
@@ -1469,7 +1477,7 @@ function quickOpForm(accId) {
     <label class="f">Lotes<input type="number" step="any" inputmode="decimal" name="lots"></label>
     <label class="f">SL (puntos)<input type="number" step="any" inputmode="decimal" name="slPoints"></label>
     <label class="f">Resultado $<input type="number" step="any" inputmode="decimal" name="pnl" placeholder="ej. 150 o -100" required></label>
-    <label class="f wide">Nota<input type="text" name="analysis" placeholder="Qué pasó en esta operación…"></label></div>
+    <label class="f wide">Nota<textarea name="analysis" rows="2" placeholder="Qué viste para entrar y cómo quedó la operación…"></textarea></label></div>
     <div style="margin-top:12px">${mediaEditor([])}</div>
     <p class="muted small">El checklist del día se copia solo. Para emociones, errores y análisis completo, edita la operación luego en el Journal.</p></form>`;
   openModal('Nueva operación', body, 'Guardar operación', async () => {
@@ -1524,9 +1532,11 @@ function openModal(title, body, saveLabel, onSave, extraFoot = '') {
   $('#modalTitle').textContent = title; $('#modalBody').innerHTML = body;
   $('#modalFoot').innerHTML = `${extraFoot}<span class="spacer"></span><button class="btn" data-action="closeModal">${onSave ? 'Cancelar' : 'Cerrar'}</button>${onSave ? `<button class="btn primary" data-action="modalSave">${saveLabel || 'Guardar'}</button>` : ''}`;
   modalSave = onSave; $('#modal').classList.remove('hidden'); $('#modal').scrollTop = 0; document.body.style.overflow = 'hidden';
-  bindME(); hydrateMedia($('#modalBody'));
+  bindME(); hydrateMedia($('#modalBody')); addMics($('#modalBody'));
 }
 function closeModal() {
+  if (DICT) finishDict();
+  if (REC) { try { REC.mr.onstop = null; REC.mr.stop(); REC.mr.stream.getTracks().forEach(t => t.stop()); } catch (e) { } clearInterval(REC.tick); REC = null; }
   ME.pending.forEach(p => URL.revokeObjectURL(p.url)); ME.pending = []; ME.ids = []; ME.removed = [];
   $('#modal').classList.add('hidden'); $('#modalBody').innerHTML = ''; modalSave = null; document.body.style.overflow = '';
   if (SYNC.pendingRender) { SYNC.pendingRender = false; setTimeout(render, 0); }
@@ -1818,6 +1828,81 @@ function exportCSV(mode) {
 }
 
 /* =========================================================
+   Voz: dictado (voz → texto) y notas de voz (audio adjunto)
+   ========================================================= */
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let DICT = null, REC = null;
+function addMics(root = document) {
+  if (!SpeechRec) return;
+  for (const ta of $$('textarea', root)) {
+    if (ta.dataset.mic) continue; ta.dataset.mic = '1';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm mic-btn'; b.dataset.action = 'dictate'; b.textContent = '🎙 Dictar';
+    ta.insertAdjacentElement('afterend', b);
+  }
+}
+const capFirst = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+function joinText(base, add) {
+  add = (add || '').replace(/\s+/g, ' ').trim(); if (!add) return base;
+  if (!base.trim()) return capFirst(add);
+  const end = base.replace(/\s+$/, ''), sp = /\s$/.test(base) ? '' : ' ';
+  if (/\n$/.test(base)) return base + capFirst(add);
+  if (/[.!?]$/.test(end)) return base + sp + capFirst(add);
+  if (/[,;:]$/.test(end)) return base + sp + add;
+  return base + '. ' + capFirst(add);
+}
+function startDict(ta, btn) {
+  const rec = new SpeechRec(); rec.lang = 'es-MX'; rec.continuous = true; rec.interimResults = true;
+  DICT = { rec, ta, btn, base: ta.value, done: '', session: '', active: true };
+  btn.textContent = '⏹ Detener dictado'; btn.classList.add('rec'); ta.classList.add('dictating');
+  rec.onresult = e => {
+    if (!DICT || DICT.rec !== rec) return;
+    let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+    DICT.session = t; ta.value = joinText(DICT.base, (DICT.done + ' ' + t).trim());
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { toast('Para dictar, permite el uso del micrófono (en Safari: aA → Ajustes del sitio web → Micrófono → Permitir).', 7000); stopDict(); }
+    else if (e.error === 'network') { toast('El dictado necesita internet.', 5000); stopDict(); }
+  };
+  rec.onend = () => {
+    if (!DICT || DICT.rec !== rec) return;
+    DICT.done = (DICT.done + ' ' + DICT.session).trim(); DICT.session = '';
+    if (DICT.active) { try { rec.start(); return; } catch (err) { } }
+    finishDict();
+  };
+  try { rec.start(); toast('🎙 Habla ahora… toca "Detener dictado" al terminar'); } catch (err) { toast('No se pudo iniciar el dictado'); finishDict(); }
+}
+function stopDict() { if (!DICT) return; DICT.active = false; try { DICT.rec.stop(); } catch (e) { } const d = DICT; setTimeout(() => { if (DICT === d) finishDict(); }, 2500); }
+function finishDict() {
+  if (!DICT) return; const { ta, btn, base, done, session } = DICT; DICT = null;
+  ta.value = joinText(base, (done + ' ' + session).trim());
+  btn.textContent = '🎙 Dictar'; btn.classList.remove('rec'); ta.classList.remove('dictating');
+  ta.dispatchEvent(new Event('change', { bubbles: true }));
+  if (SYNC.pendingRender && $('#modal').classList.contains('hidden')) { SYNC.pendingRender = false; render(); }
+}
+async function recAudio(btn) {
+  if (REC) { REC.mr.stop(); return; }
+  if (DICT) stopDict();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { toast('Permite el uso del micrófono para grabar.', 6000); return; }
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+  const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined), chunks = [], t0 = Date.now();
+  mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  mr.onstop = () => {
+    stream.getTracks().forEach(t => t.stop()); clearInterval(REC && REC.tick); REC = null;
+    btn.textContent = '🎙 Grabar nota de voz'; btn.classList.remove('rec');
+    if (!chunks.length) return;
+    const mt = (mr.mimeType || type || 'audio/webm').split(';')[0], ext = mt.includes('mp4') ? 'm4a' : 'webm';
+    const d = new Date(), stamp = `${isoOf(d)}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+    addPending([new File(chunks, `nota-de-voz-${stamp}.${ext}`, { type: mt.startsWith('audio') ? mt : 'audio/' + ext })]);
+    toast('🎤 Nota de voz agregada. Se guarda al tocar Guardar.');
+  };
+  mr.start(1000);
+  REC = { mr, tick: setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); btn.textContent = `⏹ Detener (${Math.floor(s / 60)}:${pad(s % 60)})`; }, 500) };
+  btn.textContent = '⏹ Detener (0:00)'; btn.classList.add('rec');
+}
+
+/* =========================================================
    Sincronización automática (repositorio PRIVADO de GitHub)
    Cada dispositivo guarda una copia local y la combina con la nube.
    ========================================================= */
@@ -1825,8 +1910,8 @@ const SYNC = { cfg: null, busy: false, again: false, status: 'off', msg: '', tim
 const b64enc = str => { const bytes = new TextEncoder().encode(str); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 const b64dec = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
 const ghPath = p => p.split('/').map(encodeURIComponent).join('/');
-const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', svg: 'image/svg+xml', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/mp4', pdf: 'application/pdf' };
-const guessType = name => MIME[(name.split('.').pop() || '').toLowerCase()] || '';
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', svg: 'image/svg+xml', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/mp4', pdf: 'application/pdf', m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav' };
+const guessType = name => /nota-de-voz/.test(name) ? (/\.m4a$/i.test(name) ? 'audio/mp4' : 'audio/webm') : (MIME[(name.split('.').pop() || '').toLowerCase()] || '');
 async function gh(path, { method = 'GET', body, raw = false } = {}) {
   const c = SYNC.cfg;
   try { return await fetch(`https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}${path ? '/' + path : ''}`, {
@@ -1885,7 +1970,7 @@ async function syncMedia() {
   SYNC.skipped = skipped;
 }
 function refreshAfterSync() {
-  if ($('#modal').classList.contains('hidden') && !document.activeElement?.matches('input,textarea,select')) render();
+  if (!DICT && !REC && $('#modal').classList.contains('hidden') && !document.activeElement?.matches('input,textarea,select')) render();
   else SYNC.pendingRender = true;
 }
 function scheduleSync(ms = 4000) { if (!SYNC.cfg) return; clearTimeout(SYNC.timer); SYNC.timer = setTimeout(syncNow, ms); }
@@ -2000,7 +2085,7 @@ const A = {
   hideCard: el => { S.settings.hiddenCards[el.dataset.key] = el.dataset.title || true; save(); render(); toast('Sección oculta. Puedes mostrarla de nuevo arriba o en Ajustes.'); },
   showCard: el => { delete S.settings.hiddenCards[el.dataset.key]; save(); render(); },
   closeModal, closeLightbox: () => { $('#lightbox').classList.add('hidden'); $('#lbContent').innerHTML = ''; },
-  modalSave: async el => { if (!modalSave) return; el.disabled = true; try { const r = await modalSave(); if (r !== false) { closeModal(); render(); } } finally { el.disabled = false; } },
+  modalSave: async el => { if (!modalSave) return; if (DICT) finishDict(); if (REC) { toast('Primero detén la grabación de voz'); return; } el.disabled = true; try { const r = await modalSave(); if (r !== false) { closeModal(); render(); } } finally { el.disabled = false; } },
   newTrade: el => tradeForm(null, el.dataset.mode || 'real'),
   newTradeFab: () => tradeForm(null, S.ui.tab === 'backtest' ? 'backtest' : 'real'),
   editTrade: el => tradeForm(el.dataset.id),
@@ -2064,6 +2149,8 @@ const A = {
   backupPill: () => { if (FS.status === 'needs-permission') return reconnectFolder(); S.ui.tab = 'settings'; render(); window.scrollTo(0, 0); },
   exportJSON, exportCSV: el => exportCSV(el.dataset.mode),
   importJSON: el => { const i = $('#importFile'); i.dataset.how = el.dataset.how; i.click(); },
+  dictate: el => { const ta = el.previousElementSibling; if (!ta) return; if (DICT) { const same = DICT.ta === ta; stopDict(); if (same) return; finishDict(); } startDict(ta, el); },
+  recAudio: el => recAudio(el),
   syncConnect, syncDisconnect,
   syncNowBtn: async () => { await syncNow(); render(); toast(SYNC.status === 'ok' ? '☁️ Sincronizado ✓' : '⚠ ' + SYNC.msg, 5000); },
   forceUpdate: async () => {
@@ -2161,7 +2248,7 @@ document.addEventListener('submit', async e => {
     setInterval(() => { if (SYNC.cfg && document.visibilityState === 'visible') syncNow(); }, 120000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && SYNC.cfg) syncNow(); });
     window.addEventListener('online', () => { if (SYNC.cfg) syncNow(); });
-    setInterval(() => { if (S.ui.tab === 'dashboard' && $('#modal').classList.contains('hidden') && !document.activeElement?.matches('input,select,textarea')) render(); else updateBackupPill(); }, 60000);
+    setInterval(() => { if (!DICT && S.ui.tab === 'dashboard' && $('#modal').classList.contains('hidden') && !document.activeElement?.matches('input,select,textarea')) render(); else updateBackupPill(); }, 60000);
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
   } catch (e) {
     console.error(e);
