@@ -277,7 +277,7 @@ textarea.dictating{outline:2px solid var(--neg)}
 
 <script>
 'use strict';
-const APP_VERSION = '3.2';
+const APP_VERSION = '3.3';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -1340,6 +1340,7 @@ function vSettings() {
 }
 
 /* ---------- Checklist diario ---------- */
+function ckMarkSaved() { const el = $('#ckSaved'); if (el) { el.className = 'pos'; el.textContent = '✓ Guardado a las ' + new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }); } }
 function ckDay(d) { S.checkDays = S.checkDays || {}; return S.checkDays[d] || (S.checkDays[d] = { checked: {} }); }
 function ckProgress(d) { const day = (S.checkDays || {})[d] || {}, tot = S.plan.rules.length, done = S.plan.rules.filter(r => day.checked && day.checked[r.id]).length; return { tot, done, pct: tot ? done / tot : 0 }; }
 function vChecklist() {
@@ -1373,13 +1374,14 @@ function vChecklist() {
       : `<h2 class="plan-title">✅ ${esc(P.checkTitle || 'Checklist')}</h2><div class="muted">${esc(P.checkSub || '')}</div>`}
     </div><div class="row">
       ${ed ? '' : `<input type="date" value="${d}" data-change="setUi" data-path="ckDate" style="width:auto">${d !== todayISO() ? '<button class="btn" data-action="setUi" data-path="ckDate" data-value="">Hoy</button>' : ''}`}
-      <button class="btn ${ed ? 'primary' : ''}" data-action="ckEditToggle">${ed ? '✓ Terminar edición' : '✏️ Editar checklist'}</button>
+      ${ed ? '' : '<button class="btn primary" data-action="ckSave">💾 Guardar checklist</button>'}
+      <button class="btn ${ed ? 'primary' : ''}" data-action="ckEditToggle">${ed ? '💾 Guardar y terminar edición' : '✏️ Editar checklist'}</button>
       ${ed ? '' : '<button class="btn" data-action="ckClear">Desmarcar todo</button>'}
     </div></div>
     ${ed ? `<div class="banner small">Modo edición: cambia el texto de cualquier punto, agrega puntos o secciones, o reordénalos. Se guarda solo.</div>` : `
     <div class="card"><div class="card-body"><div class="row"><b style="text-transform:capitalize">${fmtDateLong(d)}</b><span class="spacer"></span><b id="ckProgTxt" class="${pr.pct >= 0.99 ? 'pos' : ''}">${pr.done}/${pr.tot} · ${Math.round(pr.pct * 100)}%</b></div>
       <div class="prog ${pr.pct >= 0.99 ? '' : 'warn'}" id="ckProg"><div style="width:${pr.pct * 100}%"></div></div>
-      <div class="muted small">Cada casilla que marcas se guarda sola. Al registrar un trade de este día, el checklist se copia automáticamente.</div></div></div>
+      <div class="row small" style="margin-top:4px"><span id="ckSaved" class="${day.updated ? 'pos' : 'muted'}">${day.updated ? '✓ Guardado a las ' + new Date(day.updated).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) : 'Aún no has marcado nada este día'}</span><span class="muted">· Cada casilla se guarda sola al marcarla; el botón 💾 confirma y sube los cambios a la nube.</span></div></div></div>
     ${hiddenBar('ck-')}${dayCard}`}
     <div class="grid ${ed ? '' : 'g2'}" style="align-items:start">${P.ruleSections.map(sec).join('')}</div>
     ${ed ? '<button class="btn" data-action="ckSecAdd">＋ Agregar sección</button>' : `${lotCard}${card('ck-hist', '🗓 Historial de checklists', hist || '<div class="muted">Aún no hay días guardados.</div>')}`}`;
@@ -2109,6 +2111,14 @@ const A = {
   ckSecAdd: () => { const id = uid(); S.plan.ruleSections.push({ id, title: 'Nueva sección' }); S.plan.rules.push({ id: uid(), sec: id, text: 'Nuevo punto' }); save(); render(); },
   ckSecDel: el => { if (!confirm('¿Eliminar esta sección y sus puntos?')) return; S.plan.ruleSections = S.plan.ruleSections.filter(x => x.id !== el.dataset.id); S.plan.rules = S.plan.rules.filter(r => r.sec !== el.dataset.id); save(); render(); },
   ckSecMove: el => { const a = S.plan.ruleSections, i = a.findIndex(x => x.id === el.dataset.id), j = i + +el.dataset.dir; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; save(); render(); },
+  ckSave: async () => {
+    if (DICT) finishDict();
+    if (document.activeElement && document.activeElement.matches('input,textarea,select')) document.activeElement.blur();
+    const d = ckDay(S.ui.ckDate || todayISO()); d.updated = new Date().toISOString();
+    await save(); ckMarkSaved();
+    if (SYNC.cfg) { await syncNow(); toast(SYNC.status === 'ok' ? '✅ Checklist guardado y subido a la nube' : '✅ Checklist guardado en este dispositivo (la nube: ' + (SYNC.msg || 'pendiente') + ')', 4000); }
+    else toast('✅ Checklist guardado', 3000);
+  },
   ckBias: el => { const d = ckDay(S.ui.ckDate || todayISO()); d.bias = d.bias === el.dataset.v ? '' : el.dataset.v; d.updated = new Date().toISOString(); save(); render(); },
   ckClear: () => { const k = S.ui.ckDate || todayISO(); if (!confirm('¿Desmarcar todo el checklist de este día?')) return; ckDay(k).checked = {}; S.checkDays[k].updated = new Date().toISOString(); save(); render(); },
   fondeoDay: el => {
@@ -2179,11 +2189,11 @@ const C = {
   secBody: el => { S.plan.sections.find(s => s.id === el.dataset.id).body = el.value; S.plan.updated = new Date().toISOString(); save(); },
   ruleText: el => { S.plan.rules.find(r => r.id === el.dataset.id).text = el.value; S.plan.updated = new Date().toISOString(); save(); },
   ckSecTitle: el => { S.plan.ruleSections.find(x => x.id === el.dataset.id).title = el.value; save(); },
-  ckField: el => { const d = ckDay(S.ui.ckDate || todayISO()); d[el.dataset.f] = el.value; d.updated = new Date().toISOString(); save(); },
+  ckField: el => { const d = ckDay(S.ui.ckDate || todayISO()); d[el.dataset.f] = el.value; d.updated = new Date().toISOString(); save(); ckMarkSaved(); },
   ckItem: el => {
     const k = S.ui.ckDate || todayISO(), d = ckDay(k); d.checked = d.checked || {};
     if (el.checked) d.checked[el.dataset.id] = true; else delete d.checked[el.dataset.id];
-    d.updated = new Date().toISOString(); save();
+    d.updated = new Date().toISOString(); save(); ckMarkSaved();
     const p = ckProgress(k), t = $('#ckProgTxt'), b = $('#ckProg');
     if (t) { t.textContent = `${p.done}/${p.tot} · ${Math.round(p.pct * 100)}%`; t.className = p.pct >= 0.99 ? 'pos' : ''; }
     if (b) { b.className = 'prog' + (p.pct >= 0.99 ? '' : ' warn'); b.firstElementChild.style.width = p.pct * 100 + '%'; }
