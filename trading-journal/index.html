@@ -277,7 +277,7 @@ textarea.dictating{outline:2px solid var(--neg)}
 
 <script>
 'use strict';
-const APP_VERSION = '3.4';
+const APP_VERSION = '3.5';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -1830,9 +1830,21 @@ function exportCSV(mode) {
    Voz: dictado (voz → texto) y notas de voz (audio adjunto)
    ========================================================= */
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+const IS_IOS = /iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_TOUCH = IS_IOS || /Android/i.test(navigator.userAgent);
+// En iPad/iPhone, la app instalada en la pantalla de inicio no permite el reconocimiento de voz del navegador: se usa el micrófono del teclado.
+const USE_KEYBOARD_DICTATION = () => !SpeechRec || (IS_IOS && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches)) || (S && S.settings.dictMode === 'keyboard');
+function keyboardDictate(ta) {
+  ta.focus(); try { const n = ta.value.length; ta.setSelectionRange(n, n); } catch (e) { }
+  if (ta.value && !/[\s]$/.test(ta.value)) ta.value += ta.value.match(/[.!?]$/) ? ' ' : '. ';
+  let tip = ta.parentElement.querySelector('.dict-tip');
+  if (!tip) { tip = document.createElement('div'); tip.className = 'dict-tip banner small'; tip.style.margin = '6px 0 0'; (ta.nextElementSibling && ta.nextElementSibling.dataset.action === 'dictate' ? ta.nextElementSibling : ta).insertAdjacentElement('afterend', tip); }
+  tip.innerHTML = IS_TOUCH ? '🎙 Ahora toca el <b>micrófono del teclado</b> (abajo, junto a la barra espaciadora) y habla. Lo que digas se escribe aquí. Cuando termines, toca fuera del cuadro.' : '🎙 Este navegador no tiene dictado. En Windows usa <b>Windows + H</b>; en Mac, presiona dos veces la tecla <b>Fn</b>.';
+  clearTimeout(tip._t); tip._t = setTimeout(() => tip.remove(), 15000);
+  ta.addEventListener('blur', () => { setTimeout(() => tip.remove(), 300); }, { once: true });
+}
 let DICT = null, REC = null;
 function addMics(root = document) {
-  if (!SpeechRec) return;
   for (const ta of $$('textarea', root)) {
     if (ta.dataset.mic) continue; ta.dataset.mic = '1';
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm mic-btn'; b.dataset.action = 'dictate'; b.textContent = '🎙 Dictar';
@@ -1859,7 +1871,7 @@ function startDict(ta, btn) {
     DICT.session = t; ta.value = joinText(DICT.base, (DICT.done + ' ' + t).trim());
   };
   rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { toast('Para dictar, permite el uso del micrófono (en Safari: aA → Ajustes del sitio web → Micrófono → Permitir).', 7000); stopDict(); }
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { const t = DICT && DICT.ta; stopDict(); finishDict(); if (IS_TOUCH && t) { S.settings.dictMode = 'keyboard'; save(); keyboardDictate(t); } else toast('Para dictar, permite el uso del micrófono en el navegador.', 7000); }
     else if (e.error === 'network') { toast('El dictado necesita internet.', 5000); stopDict(); }
   };
   rec.onend = () => {
@@ -2158,7 +2170,7 @@ const A = {
   backupPill: () => { if (FS.status === 'needs-permission') return reconnectFolder(); S.ui.tab = 'settings'; render(); window.scrollTo(0, 0); },
   exportJSON, exportCSV: el => exportCSV(el.dataset.mode),
   importJSON: el => { const i = $('#importFile'); i.dataset.how = el.dataset.how; i.click(); },
-  dictate: el => { const ta = el.previousElementSibling; if (!ta) return; if (DICT) { const same = DICT.ta === ta; stopDict(); if (same) return; finishDict(); } startDict(ta, el); },
+  dictate: el => { const ta = el.previousElementSibling && el.previousElementSibling.matches('textarea') ? el.previousElementSibling : el.parentElement.querySelector('textarea'); if (!ta) return; if (USE_KEYBOARD_DICTATION()) { keyboardDictate(ta); return; } if (DICT) { const same = DICT.ta === ta; stopDict(); if (same) return; finishDict(); } startDict(ta, el); },
   recAudio: el => recAudio(el),
   syncConnect, syncDisconnect,
   syncNowBtn: async () => { await syncNow(); render(); toast(SYNC.status === 'ok' ? '☁️ Sincronizado ✓' : '⚠ ' + SYNC.msg, 5000); },
