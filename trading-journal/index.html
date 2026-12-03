@@ -277,7 +277,7 @@ textarea.dictating{outline:2px solid var(--neg)}
 
 <script>
 'use strict';
-const APP_VERSION = '3.5';
+const APP_VERSION = '3.6';
 /* =========================================================
    Utilidades
    ========================================================= */
@@ -462,7 +462,7 @@ function defaultState() {
       negEmotions: ['Miedo', 'Ansiedad', 'Duda', 'FOMO', 'Euforia', 'Frustración', 'Venganza', 'Aburrimiento', 'Cansancio'],
       errorTags: ['Moví el stop', 'Entré sin confirmación', 'Fuera de horario', 'No esperé 90 min', 'Más de 2 trades', 'Aumenté lotaje por emoción', 'No borré órdenes pendientes', 'Operé después de TP2/TP3', 'Cerré antes por miedo', 'Sin SL inmediato', 'Revancha', 'FOMO / perseguí el precio', 'No estaba en zona', 'Gráfico sobrecargado'],
       setups: ['MSS (ruptura M5/M1)', 'Toma de liquidez + ruptura', 'Trampa + ruptura', 'BOS con la 55 M5', 'Reversión tras toma de liquidez', 'Otro'],
-      zones: ['Mensual', 'Semanal', 'D1', 'H4', 'H1'],
+      zones: ['Mensual', 'Semanal', 'D1', 'H4', 'H1'], dayClose: '16:00',
       btRisks: [1, 1.5, 2],
       hiddenTabs: {}, hiddenCards: {}, collapsed: {},
       theme: 'dark',
@@ -630,7 +630,7 @@ function compliance(t) {
 }
 function accountName(id) { const a = S.settings.accounts.find(a => a.id === id); return a ? a.name : '—'; }
 function filterTrades({ mode = 'real', account = 'all', from = '', to = '' } = {}) {
-  return S.trades.filter(t => (mode === 'both' || t.mode === mode) && (account === 'all' || t.mode !== 'real' || t.accountId === account) && (!from || t.date >= from) && (!to || t.date <= to));
+  return S.trades.filter(t => (mode === 'both' || t.mode === mode) && (account === 'all' || t.mode !== 'real' || t.accountId === account) && (!from || tradeDay(t) >= from) && (!to || tradeDay(t) <= to));
 }
 function computeStats(trades, unit) {
   const ts = sortTrades(trades); unit = unit || unitFor(ts);
@@ -641,11 +641,11 @@ function computeStats(trades, unit) {
     if (o === 'W') { W++; gW += x; cw++; cl = 0; mw = Math.max(mw, cw); }
     else if (o === 'L') { L++; gL += x; cl++; cw = 0; ml = Math.max(ml, cl); }
     else B++;
-    net += x; eq += x; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); curve.push({ d: t.date, y: eq });
+    net += x; eq += x; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); curve.push({ d: tradeDay(t), y: eq });
     if (t.r != null) { allR.push(t.r); if (o === 'W') winR.push(t.r); if (o === 'L') lossR.push(t.r); }
   }
   const comp = ts.map(compliance).filter(c => c != null);
-  const days = {}; ts.forEach(t => { days[t.date] = (days[t.date] || 0) + val(t, unit); });
+  const days = {}; ts.forEach(t => { const k = tradeDay(t); days[k] = (days[k] || 0) + val(t, unit); });
   const dayVals = Object.values(days);
   return {
     unit, n: ts.length, W, L, B, wr: W + L ? W / (W + L) : null, net, avgW: W ? gW / W : null, avgL: L ? gL / L : null,
@@ -677,14 +677,15 @@ function balances() {
 /* contexto de cada trade: orden en el día, revancha, etc. */
 function contextFlags(trades) {
   const P = S.plan.params, flags = {}, groups = {};
-  for (const t of sortTrades(trades)) (groups[t.mode + '|' + (t.accountId || '') + '|' + t.date] = groups[t.mode + '|' + (t.accountId || '') + '|' + t.date] || []).push(t);
+  for (const t of sortTrades(trades)) { const k = t.mode + '|' + (t.accountId || '') + '|' + tradeDay(t); (groups[k] = groups[k] || []).push(t); }
   const neg = new Set(S.settings.negEmotions);
   for (const ts of Object.values(groups)) {
     let losses = 0, bigWin = false, prev = null, dayPnl = 0;
-    const day = (S.checkDays || {})[ts[0].date] || {};
+    const day = (S.checkDays || {})[tradeDay(ts[0])] || {};
     ts.forEach((t, i) => {
       const tm = toMin(t.time), prevEnd = prev ? toMin(prev.exitTime || prev.time) : null;
-      const gap = tm != null && prevEnd != null ? tm - prevEnd : null;
+      let gap = tm != null && prevEnd != null ? tm - prevEnd : null;
+      if (gap != null && prev && prev.date !== t.date) gap += 1440 * Math.round((dateObj(t.date) - dateObj(prev.date)) / 864e5);
       const c = compliance(t);
       flags[t.id] = {
         idx: i + 1,
@@ -749,7 +750,7 @@ function analyze({ from, to, mode, account }) {
   // Desgloses
   const bd = {
     'Hora de entrada': groupStats(trades, t => t.time ? t.time.slice(0, 2) + ':00' : null, unit).sort((a, b) => a.key < b.key ? -1 : 1),
-    'Día de la semana': groupStats(trades, t => DOW[dow(t.date)], unit).sort((a, b) => DOW.indexOf(a.key) - DOW.indexOf(b.key)),
+    'Día de la semana': groupStats(trades, t => DOW[dow(tradeDay(t))], unit).sort((a, b) => DOW.indexOf(a.key) - DOW.indexOf(b.key)),
     'Setup / confirmación': groupStats(trades, t => t.setup, unit).sort((a, b) => b.net - a.net),
     'Emoción antes de entrar': groupStats(trades, t => t.emotion, unit).sort((a, b) => b.net - a.net),
     'Dirección': groupStats(trades, t => t.direction === 'short' ? 'Corto (venta)' : 'Largo (compra)', unit),
@@ -953,8 +954,8 @@ function render() {
 
 /* ---------- Resumen ---------- */
 function todayStatus() {
-  const P = S.plan.params, T = todayISO(), now = toMin(nowHM());
-  const ts = sortTrades(S.trades.filter(t => t.mode === 'real' && t.date === T && (S.ui.dash.account === 'all' || t.accountId === S.ui.dash.account)));
+  const P = S.plan.params, T = curTradingDay(), now = toMin(nowHM());
+  const ts = sortTrades(S.trades.filter(t => t.mode === 'real' && tDayOf(t) === T && (S.ui.dash.account === 'all' || t.accountId === S.ui.dash.account)));
   const losses = ts.filter(t => outcome(t) === 'L').length, last = ts[ts.length - 1];
   const reasons = []; let state = 'go';
   if (ts.some(t => t.r != null && t.r >= P.stopAfterR)) { state = 'stop'; reasons.push('Hiciste TP2/TP3 hoy: el día terminó. Protege la ganancia.'); }
@@ -973,8 +974,8 @@ function todayStatus() {
   if (state === 'go') reasons.push(`Puedes operar si se cumple todo tu checklist. Trades hoy: ${ts.length}/${P.maxTrades}. Resultado del día: ${money(dayPnl)}.`);
   const nR = S.plan.rules.length, nC = ck ? S.plan.rules.filter(r => ck.checked && ck.checked[r.id]).length : 0;
   const title = { go: 'Puedes operar', wait: 'Espera', stop: 'No operes más hoy' }[state];
-  const read = S.planReads[T];
-  let streak = 0; for (let d = T; S.planReads[d]; d = addDays(d, -1)) streak++;
+  const read = S.planReads[todayISO()];
+  let streak = 0; for (let d = todayISO(); S.planReads[d]; d = addDays(d, -1)) streak++;
   return `<div class="light ${state}"><div class="dot"></div><div><b>${title}</b><div class="small">${reasons.map(esc).join('<br>')}</div></div></div>
    <div class="row" style="margin-top:10px">
      <button class="btn ${read ? '' : 'primary'}" data-action="markPlanRead">${read ? '✓ Leíste tu plan hoy' : '📘 Leí mi plan de trading hoy'}</button>
@@ -1023,8 +1024,8 @@ function vDashboard() {
    ${card('d-kpi', '📈 Indicadores clave', k)}
    <div class="grid g2">
      ${card('d-equity', 'Curva de resultados', lineChart(st.curve.map(p => p.y), st.unit, st.curve.length ? [fmtDate(st.curve[0].d), fmtDate(st.curve[st.curve.length - 1].d)] : []))}
-     ${card('d-cal', 'Calendario', calendar(ts, st.unit))}
-     ${card('d-weekday', 'Por día de la semana', hbars(by(t => DOW[dow(t.date)]).sort((a, b) => DOW.indexOf(a.key) - DOW.indexOf(b.key)), st.unit))}
+     ${card('d-cal', 'Calendario (por día de trading)', calendar(ts, st.unit, tradeDay))}
+     ${card('d-weekday', 'Por día de la semana', hbars(by(t => DOW[dow(tradeDay(t))]).sort((a, b) => DOW.indexOf(a.key) - DOW.indexOf(b.key)), st.unit))}
      ${card('d-hour', 'Por hora de entrada', hbars(by(t => t.time ? t.time.slice(0, 2) + ':00' : null).sort((a, b) => a.key < b.key ? -1 : 1), st.unit))}
      ${card('d-setup', 'Por setup / confirmación', hbars(by(t => t.setup).sort((a, b) => b.net - a.net), st.unit))}
      ${card('d-emotion', 'Por emoción antes de entrar', hbars(by(t => t.emotion).sort((a, b) => b.net - a.net), st.unit))}
@@ -1095,7 +1096,7 @@ function tradeRow(t, bal) {
   return `<div class="trade" data-id="${t.id}">
     <div class="trade-top" data-action="toggleTrade" data-id="${t.id}">
       <span class="tag ${o}">${o === 'W' ? 'Ganado' : o === 'L' ? 'Perdido' : 'BE'}</span>${t.demo ? '<span class="tag BE">Ejemplo</span>' : ''}
-      <b>${esc(t.time || '--:--')}</b><span>${esc(t.instrument || '')} · ${dirL}${t.lots ? ' ' + esc(t.lots) : ''}</span>
+      <b>${t.mode === 'real' && tDayOf(t) !== t.date ? `<span class="muted small" style="font-weight:500">${DOW[dow(t.date)].slice(0, 3).toLowerCase()} ${dateObj(t.date).getDate()}</span> ` : ''}${esc(t.time || '--:--')}</b><span>${esc(t.instrument || '')} · ${dirL}${t.lots ? ' ' + esc(t.lots) : ''}</span>
       ${t.setup ? `<span class="tag blue">${esc(t.setup)}</span>` : ''}${t.emotion ? `<span class="tag">${esc(t.emotion)}</span>` : ''}
       ${(t.errors || []).length ? `<span class="tag L">⚠ ${(t.errors || []).length} error${t.errors.length > 1 ? 'es' : ''}</span>` : ''}
       ${(t.media || []).length ? `<span class="muted small">📎 ${t.media.length}</span>` : ''}
@@ -1130,17 +1131,18 @@ function vReal() {
   if (F.outcome !== 'all') ts = ts.filter(t => outcome(t) === F.outcome);
   if (F.q) { const q = F.q.toLowerCase(); ts = ts.filter(t => JSON.stringify([t.analysis, t.emotional, t.whatHappened, t.lesson, t.setup, t.emotion, t.errors, t.instrument]).toLowerCase().includes(q)); }
   const st = computeStats(ts);
-  const days = {}; sortTrades(ts).forEach(t => (days[t.date] = days[t.date] || []).push(t));
+  const days = {}; sortTrades(ts).forEach(t => { const k = tradeDay(t); (days[k] = days[k] || []).push(t); });
   const list = Object.keys(days).sort().reverse().map(d => {
     const dt = days[d], pnl = sum(dt.map(t => t.pnl || 0)), rr = sum(dt.map(t => t.r || 0));
     const firstB = bal[dt[0].id], lastB = bal[dt[dt.length - 1].id];
     const sameAcc = dt.every(t => t.accountId === dt[0].accountId);
-    return `<div class="day"><div class="day-head"><b style="text-transform:capitalize">${fmtDateLong(d)}</b><span class="muted">${dt.length} trade${dt.length > 1 ? 's' : ''}</span>
+    const cl = accClose(S.settings.accounts.find(a => a.id === dt[0].accountId));
+    return `<div class="day"><div class="day-head"><div><b>📅 Día de trading: ${fmtDateLong(d)}</b>${d === curTradingDay() ? ' <span class="tag blue">Hoy</span>' : ''}<div class="muted small">${dayWindow(d, cl)}</div></div><span class="muted">${dt.length} trade${dt.length > 1 ? 's' : ''}</span>
        <span class="spacer"></span>${dt.some(t => t.r != null) ? `<span class="${cls(rr)}">${fmtR(rr)}</span>` : ''}<b class="${cls(pnl)}">${money(pnl)}</b>
        ${sameAcc && firstB && firstB.before ? `<span class="muted small">${fmtSPct(pnl / firstB.before * 100)} · balance ${money(lastB.after, false)}</span>` : ''}</div>
        <div class="day-body">${dt.map(t => tradeRow(t, bal)).join('')}</div></div>`;
   }).join('');
-  return `${demoBanner()}<h2 class="view-title">Journal real</h2><p class="view-sub">Cada trade con su análisis, lo emocional, capturas y videos. Toca un trade para ver el detalle.</p>
+  return `${demoBanner()}<h2 class="view-title">Journal real</h2><p class="view-sub">Agrupado por <b>día de trading</b>: cada día empieza cuando abre el mercado en la tarde (${fmtClose(S.settings.dayClose || '16:00')}) y termina a la misma hora del día siguiente. Toca un trade para ver el detalle.</p>
    <div class="row" style="margin-bottom:12px">
      ${sel('a', accOpts(), F.account, 'data-change="setUi" data-path="real.account" style="width:auto"')}
      <input type="date" value="${F.from}" data-change="setUi" data-path="real.from" style="width:auto" title="Desde"><span class="muted">a</span><input type="date" value="${F.to}" data-change="setUi" data-path="real.to" style="width:auto" title="Hasta">
@@ -1324,6 +1326,7 @@ function vSettings() {
       <label class="f">Tu nombre<input type="text" value="${esc(s.traderName)}" data-change="setS" data-k="traderName"></label>
       <label class="f">Moneda${sel('c', ['USD', 'MXN', 'EUR', 'COP', 'ARS', 'CLP', 'PEN'], s.currency, 'data-change="setS" data-k="currency"')}</label>
       <label class="f">Instrumento por defecto<input type="text" value="${esc(s.instrument)}" data-change="setS" data-k="instrument"></label>
+      <label class="f">Nuevo día de trading empieza a las<input type="time" value="${s.dayClose || '16:00'}" data-change="setS" data-k="dayClose"></label>
       <label class="f">Umbral de break even ($)<input type="number" step="any" value="${s.beThreshold}" data-change="setS" data-k="beThreshold" data-num="1"></label>
       <label class="f">Riesgos del backtesting (%)<input type="text" value="${s.btRisks.join(', ')}" data-change="setRisks"></label>
       <label class="f">Tema${sel('th', [['dark', 'Oscuro'], ['light', 'Claro']], s.theme, 'data-change="setS" data-k="theme"')}</label></div>`)}
@@ -1344,7 +1347,7 @@ function ckMarkSaved() { const el = $('#ckSaved'); if (el) { el.className = 'pos
 function ckDay(d) { S.checkDays = S.checkDays || {}; return S.checkDays[d] || (S.checkDays[d] = { checked: {} }); }
 function ckProgress(d) { const day = (S.checkDays || {})[d] || {}, tot = S.plan.rules.length, done = S.plan.rules.filter(r => day.checked && day.checked[r.id]).length; return { tot, done, pct: tot ? done / tot : 0 }; }
 function vChecklist() {
-  const P = S.plan, d = S.ui.ckDate || todayISO(), ed = S.ui.ckEdit, day = (S.checkDays || {})[d] || { checked: {} }, pr = ckProgress(d);
+  const P = S.plan, d = S.ui.ckDate || curTradingDay(), ed = S.ui.ckEdit, day = (S.checkDays || {})[d] || { checked: {} }, pr = ckProgress(d);
   const sec = (sc, i) => {
     const items = P.rules.filter(r => r.sec === sc.id);
     if (ed) return `<div class="card"><header><h3><input type="text" value="${esc(sc.title)}" data-change="ckSecTitle" data-id="${sc.id}"></h3>
@@ -1373,13 +1376,13 @@ function vChecklist() {
       ${ed ? `<input type="text" value="${esc(P.checkTitle || '')}" data-change="planField" data-f="checkTitle" style="font-size:22px;font-weight:800;margin-bottom:6px"><input type="text" value="${esc(P.checkSub || '')}" data-change="planField" data-f="checkSub">`
       : `<h2 class="plan-title">✅ ${esc(P.checkTitle || 'Checklist')}</h2><div class="muted">${esc(P.checkSub || '')}</div>`}
     </div><div class="row">
-      ${ed ? '' : `<input type="date" value="${d}" data-change="setUi" data-path="ckDate" style="width:auto">${d !== todayISO() ? '<button class="btn" data-action="setUi" data-path="ckDate" data-value="">Hoy</button>' : ''}`}
+      ${ed ? '' : `<input type="date" value="${d}" data-change="setUi" data-path="ckDate" style="width:auto">${d !== curTradingDay() ? '<button class="btn" data-action="setUi" data-path="ckDate" data-value="">Hoy</button>' : ''}`}
       ${ed ? '' : '<button class="btn primary" data-action="ckSave">💾 Guardar checklist</button>'}
       <button class="btn ${ed ? 'primary' : ''}" data-action="ckEditToggle">${ed ? '💾 Guardar y terminar edición' : '✏️ Editar checklist'}</button>
       ${ed ? '' : '<button class="btn" data-action="ckClear">Desmarcar todo</button>'}
     </div></div>
     ${ed ? `<div class="banner small">Modo edición: cambia el texto de cualquier punto, agrega puntos o secciones, o reordénalos. Se guarda solo.</div>` : `
-    <div class="card"><div class="card-body"><div class="row"><b style="text-transform:capitalize">${fmtDateLong(d)}</b><span class="spacer"></span><b id="ckProgTxt" class="${pr.pct >= 0.99 ? 'pos' : ''}">${pr.done}/${pr.tot} · ${Math.round(pr.pct * 100)}%</b></div>
+    <div class="card"><div class="card-body"><div class="row"><div><b>📅 Día de trading: ${fmtDateLong(d)}</b><div class="muted small">${dayWindow(d)}</div></div><span class="spacer"></span><b id="ckProgTxt" class="${pr.pct >= 0.99 ? 'pos' : ''}">${pr.done}/${pr.tot} · ${Math.round(pr.pct * 100)}%</b></div>
       <div class="prog ${pr.pct >= 0.99 ? '' : 'warn'}" id="ckProg"><div style="width:${pr.pct * 100}%"></div></div>
       <div class="row small" style="margin-top:4px"><span id="ckSaved" class="${day.updated ? 'pos' : 'muted'}">${day.updated ? '✓ Guardado a las ' + new Date(day.updated).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) : 'Aún no has marcado nada este día'}</span><span class="muted">· Cada casilla se guarda sola al marcarla; el botón 💾 confirma y sube los cambios a la nube.</span></div></div></div>
     ${hiddenBar('ck-')}${dayCard}`}
@@ -1394,8 +1397,13 @@ function tradingDay(date, time, close) {
   const w = dow(d); if (w === 6) d = addDays(d, 2); else if (w === 0) d = addDays(d, 1);
   return d;
 }
-const accClose = a => a ? (a.dayClose || '16:00') : '16:00';
+const accClose = a => (a && a.dayClose) || S.settings.dayClose || '16:00';
 const tDayOf = t => tradingDay(t.date, t.time, accClose(S.settings.accounts.find(a => a.id === t.accountId)));
+/* Día de trading de cualquier operación (las de backtesting usan su fecha) y día de trading actual */
+const tradeDay = t => t.mode === 'real' ? tDayOf(t) : t.date;
+const curTradingDay = (acc) => tradingDay(todayISO(), nowHM(), accClose(acc));
+const fmtClose = hm => { const [h, m] = hm.split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'a.m.' : 'p.m.'}`; };
+function dayWindow(d, close = S.settings.dayClose || '16:00') { const prev = addDays(d, dow(d) === 1 ? -3 : -1); const f = x => DOW[dow(x)].slice(0, 3).toLowerCase() + ' ' + dateObj(x).getDate(); return `de ${f(prev)} ${fmtClose(close)} a ${f(d)} ${fmtClose(close)}`; }
 const ACC_STATUS = ['Activa', 'Aprobada', 'Fondeada', 'Perdida', 'Cerrada'];
 const ACC_PHASE = ['Fase 1', 'Fase 2', 'Fondeada', 'Real', 'Demo'];
 function accData(a, bal) {
@@ -1454,14 +1462,14 @@ function accountForm(id) {
     <label class="f">Estado${sel('status', ACC_STATUS, a.status)}</label>
     ${n('size', 'Tamaño de la cuenta ($)', '50000')}${n('initial', 'Saldo inicial ($) = tamaño', '50000')}
     <label class="f">Fecha de compra / inicio<input type="date" name="purchaseDate" value="${a.purchaseDate || ''}"></label>
-    ${n('cost', 'Costo de la cuenta ($)', 'lo que pagaste')}${n('profitTarget', 'Meta de ganancia ($)', 'ej. 3000')}${n('maxDD', 'Pérdida máxima / Max Loss ($)', 'ej. 2500')}${n('dailyDD', 'Pérdida diaria / Daily Loss ($)', 'ej. 1500')}${n('minDays', 'Días mínimos de trading', 'ej. 7')}<label class="f">Hora en que la cuenta cierra el día<input type="time" name="dayClose" value="${a.dayClose || '16:00'}"></label>
+    ${n('cost', 'Costo de la cuenta ($)', 'lo que pagaste')}${n('profitTarget', 'Meta de ganancia ($)', 'ej. 3000')}${n('maxDD', 'Pérdida máxima / Max Loss ($)', 'ej. 2500')}${n('dailyDD', 'Pérdida diaria / Daily Loss ($)', 'ej. 1500')}${n('minDays', 'Días mínimos de trading', 'ej. 7')}<label class="f">Hora en que la cuenta cierra el día<input type="time" name="dayClose" value="${a.dayClose || S.settings.dayClose || '16:00'}"></label>
     <p class="muted small wide" style="margin:0">Hora de cierre: lo que operes después de esa hora cuenta para el día siguiente (como hace la empresa de fondeo al actualizar en la tarde). Viernes después del cierre pasa al lunes.</p>
     <label class="f wide">Notas / reglas de la cuenta<textarea name="notes">${esc(a.notes || '')}</textarea></label>
     ${id ? '' : `<label class="chip" style="width:max-content"><input type="checkbox" name="regInv" checked>Registrar el costo en "Inversión en cuentas"</label>`}
   </div></form>`;
   openModal(id ? 'Editar cuenta' : 'Nueva cuenta de fondeo', body, 'Guardar', async () => {
     const f = fd(); if (!f.get('name')) { toast('Escribe un nombre para la cuenta'); return false; }
-    const o = { ...a, id: a.id || uid(), name: f.get('name'), firm: f.get('firm'), phase: f.get('phase'), status: f.get('status'), type: f.get('phase'), size: num(f.get('size')), purchaseDate: f.get('purchaseDate'), cost: num(f.get('cost')), profitTarget: num(f.get('profitTarget')), minDays: num(f.get('minDays')), dayClose: f.get('dayClose') || '16:00', maxDD: num(f.get('maxDD')), dailyDD: num(f.get('dailyDD')), notes: f.get('notes') };
+    const o = { ...a, id: a.id || uid(), name: f.get('name'), firm: f.get('firm'), phase: f.get('phase'), status: f.get('status'), type: f.get('phase'), size: num(f.get('size')), purchaseDate: f.get('purchaseDate'), cost: num(f.get('cost')), profitTarget: num(f.get('profitTarget')), minDays: num(f.get('minDays')), dayClose: f.get('dayClose') || S.settings.dayClose || '16:00', maxDD: num(f.get('maxDD')), dailyDD: num(f.get('dailyDD')), notes: f.get('notes') };
     o.initial = num(f.get('initial')) ?? o.size ?? 0; o.updated = new Date().toISOString();
     if (o.size && o.initial && o.initial < o.size / 10 && !confirm(`El saldo inicial (${money(o.initial, false)}) es mucho menor que el tamaño de la cuenta (${money(o.size, false)}). ¿Es correcto?\n\nSi la cuenta es de 50K, escribe 50000 (no 50).`)) return false;
     const i = S.settings.accounts.findIndex(x => x.id === o.id); if (i >= 0) S.settings.accounts[i] = o; else S.settings.accounts.push(o);
@@ -1484,7 +1492,7 @@ function quickOpForm(accId) {
     <p class="muted small">El checklist del día se copia solo. Para emociones, errores y análisis completo, edita la operación luego en el Journal.</p></form>`;
   openModal('Nueva operación', body, 'Guardar operación', async () => {
     const f = fd(), pnl = num(f.get('pnl')); if (pnl == null) { toast('Escribe el resultado en $'); return false; }
-    const date = f.get('date') || todayISO(), ck = (S.checkDays || {})[date];
+    const date = f.get('date') || todayISO(), ck = (S.checkDays || {})[tradingDay(date, f.get('time'), accClose(S.settings.accounts.find(a => a.id === f.get('accountId'))))];
     const P = S.plan.params, t = { id: uid(), mode: 'real', accountId: f.get('accountId'), date, time: f.get('time'), instrument: f.get('instrument'), direction: f.get('direction'), lots: num(f.get('lots')), slPoints: num(f.get('slPoints')), pnl, r: P.riskUSD ? +(pnl / P.riskUSD).toFixed(2) : null, analysis: f.get('analysis'), zones: [], errors: [], rules: ck && ck.checked ? { ...ck.checked } : {}, rulesReviewed: !!ck, created: new Date().toISOString() };
     t.media = await commitME(); t.updated = t.created; S.trades.push(t); await save(); toast('Operación guardada ✓');
   });
@@ -1534,7 +1542,7 @@ function openModal(title, body, saveLabel, onSave, extraFoot = '') {
   $('#modalTitle').textContent = title; $('#modalBody').innerHTML = body;
   $('#modalFoot').innerHTML = `${extraFoot}<span class="spacer"></span><button class="btn" data-action="closeModal">${onSave ? 'Cancelar' : 'Cerrar'}</button>${onSave ? `<button class="btn primary" data-action="modalSave">${saveLabel || 'Guardar'}</button>` : ''}`;
   modalSave = onSave; $('#modal').classList.remove('hidden'); $('#modal').scrollTop = 0; document.body.style.overflow = 'hidden';
-  bindME(); hydrateMedia($('#modalBody')); addMics($('#modalBody'));
+  bindME(); hydrateMedia($('#modalBody')); addMics($('#modalBody')); updateTdayHint();
 }
 function closeModal() {
   if (DICT) finishDict();
@@ -1549,7 +1557,7 @@ function tradeForm(id, mode, copy) {
   const src = id ? S.trades.find(x => x.id === id) : null;
   const t = src ? structuredClone(src) : { mode, accountId: S.ui.real.account !== 'all' ? S.ui.real.account : S.settings.accounts[0]?.id, date: todayISO(), time: mode === 'real' ? nowHM() : '', instrument: S.settings.instrument, direction: 'long', zones: [], rules: {}, errors: [], media: [], emotionLevel: 3 };
   if (copy) { delete t.id; t.media = []; t.date = todayISO(); }
-  if (!src && mode === 'real') { const ck = (S.checkDays || {})[t.date]; if (ck && ck.checked) t.rules = { ...ck.checked }; if (ck && ck.bias === 'VENTAS') t.direction = 'short'; }
+  if (!src && mode === 'real') { const ck = (S.checkDays || {})[tradingDay(t.date, t.time, accClose(S.settings.accounts.find(a => a.id === t.accountId)))]; if (ck && ck.checked) t.rules = { ...ck.checked }; if (ck && ck.bias === 'VENTAS') t.direction = 'short'; }
   mode = t.mode;
   const s = S.settings;
   const n = (name, label, ph = '') => `<label class="f">${label}<input type="number" step="any" inputmode="decimal" name="${name}" value="${t[name] ?? ''}" placeholder="${ph}"></label>`;
@@ -1558,6 +1566,7 @@ function tradeForm(id, mode, copy) {
      ${mode === 'real' ? `<label class="f">Cuenta${sel('accountId', accOpts(false), t.accountId)}</label>` : ''}
      <label class="f">Fecha<input type="date" name="date" value="${t.date}" required></label>
      <label class="f">Hora entrada<input type="time" name="time" value="${t.time || ''}"></label>
+     ${mode === 'real' ? '<div class="small wide" id="tdayHint" style="margin-top:-4px"></div>' : ''}
      <label class="f">Hora salida<input type="time" name="exitTime" value="${t.exitTime || ''}"></label>
      <label class="f">Instrumento<input type="text" name="instrument" value="${esc(t.instrument || '')}"></label>
      <label class="f">Dirección${sel('direction', [['long', 'Compra (largo)'], ['short', 'Venta (corto)']], t.direction)}</label>
@@ -1653,7 +1662,7 @@ function anDataForAI(a) {
     periodo: { desde: a.from, hasta: a.to, datos: a.mode },
     resumen_local: { estadisticas: { ...a.result.stats }, fugas: a.result.leaks.map(l => ({ fuga: l.label, trades: l.n, resultado: l.net })), fortalezas: a.result.good, debilidades: a.result.bad, patrones: a.result.patterns },
     trades: ts.map(t => ({
-      fecha: t.date, dia: DOW[dow(t.date)], hora: t.time, salida: t.exitTime, modo: t.mode, dir: t.direction, lotes: t.lots, sl_pts: t.slPoints, puntos: t.points, pnl: t.pnl, r: t.r,
+      fecha: t.date, dia_de_trading: tradeDay(t), dia: DOW[dow(tradeDay(t))], hora: t.time, salida: t.exitTime, modo: t.mode, dir: t.direction, lotes: t.lots, sl_pts: t.slPoints, puntos: t.points, pnl: t.pnl, r: t.r,
       resultado: outcome(t), setup: t.setup, zonas: t.zones, emocion: t.emotion, intensidad: t.emotionLevel, emocion_despues: t.emotionAfter,
       checklist_cumplido: compliance(t) == null ? null : Math.round(compliance(t) * 100) + '%', errores: t.errors,
       analisis: (t.analysis || '').slice(0, 300), emocional: (t.emotional || '').slice(0, 300), que_paso: (t.whatHappened || '').slice(0, 200), leccion: (t.lesson || '').slice(0, 200),
@@ -2106,7 +2115,7 @@ const A = {
   toggleTrade: (el, e) => { if (e.target.closest('button')) return; el.closest('.trade').classList.toggle('open'); },
   delTrade: async el => { const t = S.trades.find(x => x.id === el.dataset.id); if (!t || !confirm('¿Eliminar este trade y sus archivos?')) return; await deleteMedia(t.media); tomb(t.id); S.trades = S.trades.filter(x => x !== t); await save(); closeModal(); render(); toast('Operación eliminada'); },
   checkAll: () => $$('#modalForm input[name=rules]').forEach(i => i.checked = true),
-  checkFromDay: () => { const d = $('#modalForm [name=date]')?.value || todayISO(), ck = (S.checkDays || {})[d]; if (!ck) { toast('No hay checklist marcado para ese día'); return; } $$('#modalForm input[name=rules]').forEach(i => i.checked = !!(ck.checked && ck.checked[i.value])); toast('Checklist del día copiado ✓'); },
+  checkFromDay: () => { const f = $('#modalForm'), d = tradingDay(f.date?.value || todayISO(), f.time?.value || '', accClose(S.settings.accounts.find(a => a.id === f.accountId?.value))), ck = (S.checkDays || {})[d]; if (!ck) { toast('No hay checklist marcado para ese día'); return; } $$('#modalForm input[name=rules]').forEach(i => i.checked = !!(ck.checked && ck.checked[i.value])); toast('Checklist del día copiado ✓'); },
   logFromTrade: el => { const t = S.trades.find(x => x.id === el.dataset.id); logForm(null, { date: t.date, title: (t.errors || [])[0] || '', emotion: t.emotion, cost: t.pnl < 0 ? Math.abs(t.pnl) : null, mistake: [t.whatHappened, t.emotional].filter(Boolean).join('\n'), lesson: t.lesson }); },
   clearRealFilters: () => { Object.assign(S.ui.real, { account: 'all', from: '', to: '', q: '', outcome: 'all' }); save(); render(); },
   openDay: el => { Object.assign(S.ui.real, { from: el.dataset.date, to: el.dataset.date, outcome: 'all', q: '' }); if (S.ui.dash.mode === 'backtest') { S.ui.tab = 'backtest'; S.ui.bt.month = el.dataset.date.slice(0, 7); } else S.ui.tab = 'real'; save(); render(); window.scrollTo(0, 0); },
@@ -2128,13 +2137,13 @@ const A = {
   ckSave: async () => {
     if (DICT) finishDict();
     if (document.activeElement && document.activeElement.matches('input,textarea,select')) document.activeElement.blur();
-    const d = ckDay(S.ui.ckDate || todayISO()); d.updated = new Date().toISOString();
+    const d = ckDay(S.ui.ckDate || curTradingDay()); d.updated = new Date().toISOString();
     await save(); ckMarkSaved();
     if (SYNC.cfg) { await syncNow(); toast(SYNC.status === 'ok' ? '✅ Checklist guardado y subido a la nube' : '✅ Checklist guardado en este dispositivo (la nube: ' + (SYNC.msg || 'pendiente') + ')', 4000); }
     else toast('✅ Checklist guardado', 3000);
   },
-  ckBias: el => { const d = ckDay(S.ui.ckDate || todayISO()); d.bias = d.bias === el.dataset.v ? '' : el.dataset.v; d.updated = new Date().toISOString(); save(); render(); },
-  ckClear: () => { const k = S.ui.ckDate || todayISO(); if (!confirm('¿Desmarcar todo el checklist de este día?')) return; ckDay(k).checked = {}; S.checkDays[k].updated = new Date().toISOString(); save(); render(); },
+  ckBias: el => { const d = ckDay(S.ui.ckDate || curTradingDay()); d.bias = d.bias === el.dataset.v ? '' : el.dataset.v; d.updated = new Date().toISOString(); save(); render(); },
+  ckClear: () => { const k = S.ui.ckDate || curTradingDay(); if (!confirm('¿Desmarcar todo el checklist de este día?')) return; ckDay(k).checked = {}; S.checkDays[k].updated = new Date().toISOString(); save(); render(); },
   fondeoDay: el => {
     const day = el.dataset.date, F = S.ui.fCalAcc || 'all', bal = balances();
     const ts = sortTrades(S.trades.filter(t => t.mode === 'real' && (F === 'all' || t.accountId === F) && tDayOf(t) === day));
@@ -2203,9 +2212,9 @@ const C = {
   secBody: el => { S.plan.sections.find(s => s.id === el.dataset.id).body = el.value; S.plan.updated = new Date().toISOString(); save(); },
   ruleText: el => { S.plan.rules.find(r => r.id === el.dataset.id).text = el.value; S.plan.updated = new Date().toISOString(); save(); },
   ckSecTitle: el => { S.plan.ruleSections.find(x => x.id === el.dataset.id).title = el.value; save(); },
-  ckField: el => { const d = ckDay(S.ui.ckDate || todayISO()); d[el.dataset.f] = el.value; d.updated = new Date().toISOString(); save(); ckMarkSaved(); },
+  ckField: el => { const d = ckDay(S.ui.ckDate || curTradingDay()); d[el.dataset.f] = el.value; d.updated = new Date().toISOString(); save(); ckMarkSaved(); },
   ckItem: el => {
-    const k = S.ui.ckDate || todayISO(), d = ckDay(k); d.checked = d.checked || {};
+    const k = S.ui.ckDate || curTradingDay(), d = ckDay(k); d.checked = d.checked || {};
     if (el.checked) d.checked[el.dataset.id] = true; else delete d.checked[el.dataset.id];
     d.updated = new Date().toISOString(); save(); ckMarkSaved();
     const p = ckProgress(k), t = $('#ckProgTxt'), b = $('#ckProg');
@@ -2223,10 +2232,18 @@ const C = {
   tabVis: el => { S.settingsUpdated = new Date().toISOString(); if (el.checked) delete S.settings.hiddenTabs[el.dataset.k]; else S.settings.hiddenTabs[el.dataset.k] = true; save(); renderTabs(); },
   accField: el => { const a = S.settings.accounts.find(x => x.id === el.dataset.id); S.settingsUpdated = new Date().toISOString();  a[el.dataset.f] = el.dataset.f === 'initial' ? (num(el.value) ?? 0) : el.value; a.updated = new Date().toISOString(); save(); },
 };
+function updateTdayHint() {
+  const h = $('#tdayHint'), f = $('#modalForm'); if (!h || !f) return;
+  const date = f.date?.value; if (!date) { h.textContent = ''; return; }
+  const cl = accClose(S.settings.accounts.find(a => a.id === f.accountId?.value)), d = tradingDay(date, f.time?.value || '', cl);
+  h.innerHTML = `📅 Cuenta para el <b>día de trading del ${DOW[dow(d)].toLowerCase()} ${fmtDate(d)}</b> (${dayWindow(d, cl)})`;
+}
 document.addEventListener('input', e => {
+  if (e.target.closest && e.target.closest('#modalForm') && ['date', 'time', 'accountId'].includes(e.target.name)) updateTdayHint();
   if (e.target.dataset.input === 'lotCalc') { const r = num($('#lotRisk')?.value), sl = num($('#lotSL')?.value), o = $('#lotOut'); if (o) o.textContent = r && sl ? (r / sl).toFixed(2) + ' lotes' : '—'; }
 });
-document.addEventListener('change', e => { const el = e.target.closest('[data-change]'); if (el && C[el.dataset.change]) C[el.dataset.change](el, e); });
+document.addEventListener('change', e => {
+  if (e.target.closest && e.target.closest('#modalForm') && ['date', 'time', 'accountId'].includes(e.target.name)) updateTdayHint(); const el = e.target.closest('[data-change]'); if (el && C[el.dataset.change]) C[el.dataset.change](el, e); });
 $('#importFile').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const how = e.target.dataset.how; if (how === 'replace' && !confirm('Esto reemplaza TODOS los datos actuales por los del archivo. ¿Continuar?')) { e.target.value = ''; return; } importJSON(f, how); e.target.value = ''; });
 
 /* Formularios con submit */
